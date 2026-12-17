@@ -11,7 +11,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 # macOS ties privacy grants (Full Disk Access for browser cookies) to the signature.
 # An ad-hoc signature changes on every build, so each rebuild drops the grant.
 # A stable identity named "SetRadio Local" in the keychain keeps it.
-if security find-identity -v -p codesigning 2>/dev/null | grep -q '"SetRadio Local"'; then
+if security find-identity -p codesigning 2>/dev/null | grep -q '"SetRadio Local"'; then
   codesign --force --sign "SetRadio Local" "$APP"
 else
   codesign --force --sign - "$APP"
