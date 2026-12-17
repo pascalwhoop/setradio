@@ -32,17 +32,22 @@ struct Config: Codable {
     /// Whole-word title filters (case-insensitive) that keep drift out.
     var denyWords: [String] = Config.defaultDenyWords
     var ytdlpPath: String = "/opt/homebrew/bin/yt-dlp"
-    /// Sets scoring below this are never queued (see `setradio why <id>`). 0 = drop only clear filler.
-    var minQuality: Double = 1
+    /// Sets scoring below this are never queued (see `setradio why <id>`). Default 2 favours
+    /// precision: some real sets are missed, almost no filler gets through. 1 = looser.
+    var minQuality: Double = 2
     /// Channels whose sets always count as real (added to the built-in list of series like Cercle).
     var trustedChannels: [String] = []
     /// Channels never to play from. Banning two sets from one channel blocks it too.
     var blockedChannels: [String] = []
     /// Bumped when defaults change in a way existing config files should pick up.
     var version: Int = Config.currentVersion
-    static let currentVersion = 2
+    static let currentVersion = 3
     /// Deny words added in version 2 (merged into older config files once).
     static let v2DenyWords = ["trance", "psytrance", "bounce", "hard techno", "schranz", "hardgroove"]
+    /// Version 3: artists far from deep/tech house that YouTube keeps recommending next to it.
+    static let v3DenyWords = ["cosmic gate", "above & beyond", "armin van buuren", "astrix", "diplo", "odesza",
+                              "chase & status", "tame impala", "james hype", "calvin harris", "martin garrix",
+                              "tiesto", "tiësto", "hardwell", "alok", "steve aoki", "alan walker"]
 
     static let defaultSeeds = [
         "K6XiDub2Wc4", // Kerri Chandler | Boiler Room New York
@@ -60,7 +65,7 @@ struct Config: Codable {
         "piano", "jazz", "classical", "christmas", "xmas", "90s", "80s", "podcast", "interview",
         "documentary", "reaction", "tutorial", "gta", "ingame", "in-game", "nightcore", "phonk",
         "reggaeton", "guetta", "avicii", "chainsmokers", "kygo", "coldplay", "bieber", "4k uhd",
-    ] + v2DenyWords
+    ] + v2DenyWords + v3DenyWords
 
     init() {}
 

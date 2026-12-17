@@ -37,11 +37,15 @@ final class Engine {
     func loadConfig() {
         if let d = try? Data(contentsOf: Paths.config) {
             do { config = try JSONDecoder.iso.decode(Config.self, from: d) } catch { log("config.json invalid, using defaults: \(error)") }
-            if config.version < 2 {
-                config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) }
+            if config.version < Config.currentVersion {
+                if config.version < 2 { config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) } }
+                if config.version < 3 {
+                    config.denyWords += Config.v3DenyWords.filter { !config.denyWords.contains($0) }
+                    if config.minQuality == 1 { config.minQuality = 2 } // old default -> stricter default
+                }
                 config.version = Config.currentVersion
                 saveConfig()
-                log("config upgraded to v2 (new deny words, quality filter keys)")
+                log("config upgraded to v\(Config.currentVersion)")
             }
         } else {
             saveConfig() // write defaults so the user has something to edit
@@ -466,7 +470,7 @@ final class Engine {
         guard t.duration >= config.minSetMinutes * 60, t.duration <= config.maxSetMinutes * 60 else {
             return t.duration == 0 ? "unknown length (live stream?)" : "length \(fmtDuration(t.duration)) outside \(Int(config.minSetMinutes))-\(Int(config.maxSetMinutes)) min"
         }
-        if let w = Engine.denyHit(t.title, config.denyWords) { return "deny word \"\(w)\"" }
+        if let w = Engine.denyHit(t.title + " · " + (t.channel ?? ""), config.denyWords) { return "deny word \"\(w)\"" }
         let q = quality(t)
         if q.score < config.minQuality {
             return "quality \(Int(q.score)) < \(Int(config.minQuality)): " + (q.reasons.isEmpty ? "nothing marks it as a real set" : q.reasons.joined(separator: ", "))
@@ -533,7 +537,8 @@ final class Engine {
         var blocked = Set(config.blockedChannels.map { $0.lowercased() })
         for (c, n) in state.bannedChannels ?? [:] where n >= 2 && !explicit.contains(c) { blocked.insert(c) }
         trusted.subtract(blocked)
-        return QualityContext(trusted: trusted, blocked: blocked)
+        return QualityContext(explicit: Set(config.trustedChannels.map { $0.lowercased() }).subtracting(blocked),
+                              trusted: trusted, blocked: blocked)
     }
 
     /// Seeds, weighted: loved 3, finished 2, config/playlist 1. Least-recently-fetched first.

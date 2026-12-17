@@ -25,7 +25,7 @@ if argv.count > 1, argv[1] == "--rate" {
         let t = Track(id: f[0], title: f[6], duration: Double(f[1]) ?? 0, channel: f[2].isEmpty ? nil : f[2],
                       verified: f[3].isEmpty ? nil : f[3] == "1", views: Int(f[4]), ageDays: Int(f[5]))
         let v = Quality.rate(t, ctx)
-        if let w = Engine.denyHit(t.title, cfg.denyWords) {
+        if let w = Engine.denyHit(t.title + " · " + (t.channel ?? ""), cfg.denyWords) {
             print("\(t.id)\t-99\tdeny word \"\(w)\"")
         } else {
             print("\(t.id)\t\(Int(v.score))\t\(v.reasons.joined(separator: "; "))")

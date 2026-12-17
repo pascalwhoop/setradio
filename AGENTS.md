@@ -72,7 +72,7 @@ playing now is always a seed (weight 2), so the station follows YouTube's autopl
 3 usable sets, the seed's "Mix" list (`watch?v=ID&list=RDID`) is added. If both are empty, SetRadio searches
 "<artist> live set" for the most frequent artists in the Mix.
 
-Filters: length (40–240 min), whole-word `denyWords`, and the quality score (`minQuality`, default 1). The README lists
+Filters: length (40–240 min), whole-word `denyWords` (title and channel), and the quality score (`minQuality`, default 2, precision over recall). The README lists
 the rules. Quality also multiplies the rank (up to 2×). Trusted channels: built-ins, `trustedChannels`, and channels of
 loved or playlist sets. Two bans from one channel block it. Use `why` before telling the user why something played.
 Loved sets weigh 3, finished sets (≥80 % played) 2, config/playlist seeds 1. Playlist sets are seeds only and are never replayed.

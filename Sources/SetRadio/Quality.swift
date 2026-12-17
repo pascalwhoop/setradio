@@ -12,6 +12,8 @@ struct QualityVerdict {
 }
 
 struct QualityContext {
+    /// Channels you named in config: their format is accepted as-is (mood words included).
+    var explicit: Set<String> = []
     /// Lowercased channel names (built-in series + your config + channels of sets you loved
     /// or put in your playlist). Finished sets don't count: filler sometimes just runs on.
     var trusted: Set<String>
@@ -72,10 +74,12 @@ enum Quality {
 
         if match(style, title) { add(-4, "\"artist style\" compilation") }
         if match(volume, title) { add(-2, "numbered volume") }
-        // A channel you trust gets to keep its format ("calming house mix" by a DJ you like).
+        // Precision over recall: mood wording counts against everyone except channels you named
+        // in config.trustedChannels. A channel trusted only via your playlist still pays.
         let trustedChannel = pieces.contains { ctx.trusted.contains($0) }
+        let namedChannel = pieces.contains { ctx.explicit.contains($0) }
         if let w = firstMatch(activity, title) {
-            if trustedChannel { why.append("0 mood wording (\(w)) ignored: trusted channel") } else { add(-3, "mood/activity playlist (\(w))") }
+            if namedChannel { why.append("0 mood wording (\(w)) ignored: in trustedChannels") } else { add(-3, "mood/activity playlist (\(w))") }
         }
         if match(concert, title) { add(-3, "concert or fan edit") }
         if !hasOccasion, !trustedChannel, match(genreFirst, title) { add(-2, "genre title, no artist") }

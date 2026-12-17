@@ -27,8 +27,8 @@ Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (m
 - `cookiesFromBrowser`: for example `"brave"`. yt-dlp then uses your YouTube login for Mix listings and downloads. macOS asks for keychain access once. (Up Next is still fetched anonymously.)
 - `minCachedHours` / `maxCachedHours`: cache hysteresis (default 10 / 20 h ≈ 1.2 GB).
 - `minSetMinutes` / `maxSetMinutes`: length filter (default 40–240 min).
-- `denyWords`: whole-word title filter that removes drift (EDM, hip hop, lofi, trance, …).
-- `minQuality`: sets that score below this are never queued (default 1). See below.
+- `denyWords`: whole words matched against title and channel; removes drift (EDM, hip hop, lofi, trance, off-genre artists, …).
+- `minQuality`: sets that score below this are never queued (default 2: favours dropping filler over catching every set). See below.
 - `trustedChannels` / `blockedChannels`: extra channels to always trust or never play.
 
 ## How it picks sets
@@ -44,7 +44,7 @@ seed weight × position (the autoplay pick counts most). Scores add up across se
 ### Quality filter
 
 YouTube recommends many faceless compilations ("Afro House 2026 | Black Coffee Style Vol. 31 ☕️", "Deep Work Music",
-"Morning Coffee House Mix"). Each rule adds or removes points. Sets below `minQuality` (default 1) are dropped.
+"Morning Coffee House Mix"). Each rule adds or removes points. Sets below `minQuality` (default 2) are dropped. The filter favours precision: missing a real set is fine, there are plenty.
 
 | Points | Rule |
 |---|---|
@@ -53,14 +53,14 @@ YouTube recommends many faceless compilations ("Afro House 2026 | Black Coffee S
 | +2 | Posted by the artist (the title starts with the channel name) |
 | +1 | Verified channel; over 1M views; "Artist – Title" format |
 | −4 | "Artist style" compilation |
-| −3 | Mood or activity wording (focus, work, coffee, cozy, vibes, …), ignored for trusted channels; concert or fan edits; compilations ("best of", "tribute", "mixed by") |
+| −3 | Mood or activity wording (focus, work, coffee, cozy, vibes, …), ignored only for channels in `trustedChannels`; concert or fan edits; compilations ("best of", "tribute", "mixed by") |
 | −2 | Numbered volumes; emoji; genre-only title without an artist; lists of other artists |
 | −10 | Blocked channel. Banning 2 sets from one channel blocks it (unless you trust it in config) |
 
 A reupload of a set you already have (same length within 3 s, same first word) is skipped.
 `setradio why <id>` shows the rules for one set; `setradio filtered` lists what was dropped and why.
-On 360 real recommendations it caught all labelled filler and dropped none of the real sets it was tuned on.
-On a fresh blind batch of 85 it caught 31 of 35 filler videos and wrongly dropped 1 of 50 real sets.
+On 354 labelled recommendations, at the default of 2 it dropped all 83 filler videos and lost 8 of 271 real sets (3 %).
+On the first blind batch (before the last tuning round) it caught 31 of 35 filler videos at the looser setting of 1.
 It reads titles and channels, so it catches compilation channels, not AI-generated audio as such.
 
 ## Agents (Claude Code, Codex, …)
