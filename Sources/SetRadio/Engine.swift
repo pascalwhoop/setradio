@@ -55,7 +55,15 @@ final class Engine {
             log("read YouTube cookies from \(browser): \(cookieHeader!.split(separator: ";").count) cookies")
         } catch {
             cookieHeader = nil
-            recommendationMode = "anonymous (\(browser) cookies failed: \(String("\(error)".prefix(120))))"
+            let e = "\(error)"
+            if e.contains("could not find") || e.contains("Operation not permitted") {
+                // os.walk hides permission errors, so a macOS privacy block looks like "not found".
+                recommendationMode = "anonymous (can't read \(browser)'s cookies: allow SetRadio in System Settings → Privacy & Security → Full Disk Access, then run `setradio config cookiesFromBrowser \(browser)` again)"
+            } else if e.contains("no YouTube login") {
+                recommendationMode = "anonymous (not signed in to YouTube in \(browser)'s default profile)"
+            } else {
+                recommendationMode = "anonymous (\(browser) cookies failed: \(String(e.suffix(160))))"
+            }
             log("cookies from \(browser) failed: \(error)")
         }
         return cookieHeader
