@@ -275,6 +275,7 @@ final class Control {
         let newData = try JSONSerialization.data(withJSONObject: dict)
         do {
             engine.updateConfig(try JSONDecoder.iso.decode(Config.self, from: newData))
+            if key == "cookiesFromBrowser" { engine.retryCookies() } // also after fixing permissions
         } catch {
             throw Failure(message: "invalid value for \(key): \(error)")
         }

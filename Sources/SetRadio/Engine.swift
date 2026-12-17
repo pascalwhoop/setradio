@@ -40,6 +40,9 @@ final class Engine {
     /// For `status`: "personal (brave)", "anonymous", or why cookies failed.
     private(set) var recommendationMode = "anonymous"
 
+    /// Forget the cached cookies (or the cached failure): the next Up Next fetch reads them again.
+    func retryCookies() { cookieFetchedAt = nil }
+
     /// Cookie header for Up Next, refreshed every 6 h (1 h after a failure). nil = anonymous.
     private func personalCookies() async -> String? {
         guard let browser = config.cookiesFromBrowser?.trimmingCharacters(in: .whitespaces), !browser.isEmpty else {
