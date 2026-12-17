@@ -22,7 +22,9 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "status", args: "", help: "Playing state, current set with position, cache hours, activity."),
     .init(name: "queue", args: "[limit=20]", help: "Downloaded sets in play order."),
     .init(name: "history", args: "[limit=20]", help: "Recently played, newest first, with finished/loved/banned flags."),
-    .init(name: "candidates", args: "[limit=20]", help: "Not-yet-downloaded candidates with scores (higher = more seeds agree)."),
+    .init(name: "candidates", args: "[limit=20]", help: "Next sets to download, best first: rank (recommendation x quality) and quality score."),
+    .init(name: "filtered", args: "[limit=20]", help: "Recommendations the filters dropped, with the reason. Use to tune minQuality/trustedChannels."),
+    .init(name: "why", args: "<id|url>", help: "Quality score of a set, rule by rule, and whether it would be queued."),
     .init(name: "seeds", args: "", help: "What steers recommendations: config seeds, playlists, loved, finished."),
     .init(name: "play", args: "", help: "Start or resume playback."),
     .init(name: "pause", args: "", help: "Pause (position is saved)."),
@@ -134,9 +136,43 @@ final class Control {
                 ]) { $1 }
             }
         case "candidates":
-            return engine.state.pool.sorted { $0.value > $1.value }.prefix(limit(a)).map { id, score in
-                trackDict(id).merging(["score": (score * 100).rounded() / 100]) { $1 }
+            return engine.rankedCandidates().prefix(limit(a)).map { t, rank in
+                trackDict(t.id).merging(["score": (rank * 100).rounded() / 100, "quality": engine.quality(t).score]) { $1 }
             }
+        case "filtered":
+            // Pool entries the current rules now reject, then recent recommendations that never got in.
+            let ex = engine.state.banned.union(engine.state.history).union(engine.state.queue)
+            var dropped: [[String: Any]] = engine.state.pool.sorted { $0.value > $1.value }.compactMap { id, _ in
+                guard !ex.contains(id), let t = engine.state.tracks[id], let why = engine.rejection(t) else { return nil }
+                return trackDict(id).merging(["reason": why]) { $1 }
+            }
+            var seen = Set(dropped.compactMap { $0["id"] as? String })
+            for (t, why) in engine.recentRejected.reversed() where !seen.contains(t.id) {
+                seen.insert(t.id)
+                var d: [String: Any] = ["id": t.id, "url": "https://www.youtube.com/watch?v=\(t.id)", "title": t.title,
+                                        "duration_s": Int(t.duration), "reason": why]
+                if let c = t.channel { d["channel"] = c }
+                dropped.append(d)
+            }
+            return Array(dropped.prefix(limit(a)))
+        case "why":
+            let v = try id(a)
+            if engine.state.tracks[v] == nil, let meta = try? await engine.yt.list("https://www.youtube.com/watch?v=\(v)", limit: 1).first {
+                engine.state.tracks[v] = meta
+            }
+            guard let t = engine.state.tracks[v] else { throw Failure(message: "couldn't load \(v)") }
+            let q = engine.quality(t)
+            var where_ = "not seen yet"
+            if engine.state.banned.contains(v) { where_ = "banned" }
+            else if engine.state.current == v { where_ = "playing" }
+            else if engine.state.queue.contains(v) { where_ = "queued" }
+            else if engine.state.history.contains(v) { where_ = "played" }
+            else if engine.state.pool[v] != nil { where_ = "candidate" }
+            return trackDict(v).merging([
+                "quality": q.score, "min_quality": engine.config.minQuality, "rules": q.reasons,
+                "verdict": engine.rejection(t).map { "dropped: \($0)" } ?? "would be queued",
+                "state": where_,
+            ]) { $1 }
         case "seeds":
             return [
                 "config_seeds": engine.config.seeds.compactMap { videoID(from: $0) }.map(trackDict),
@@ -475,7 +511,17 @@ enum Render {
         case "queue":
             return list(result, empty: "Queue is empty.", prefix: { i, _ in "\(String(i).leftPad(2))  " })
         case "candidates":
-            return list(result, empty: "No candidates yet.", prefix: { _, t in String(format: "%6.2f  ", (t["score"] as? Double) ?? 0) })
+            return list(result, empty: "No candidates yet.", prefix: { _, t in
+                String(format: "%6.2f  q%+d  ", (t["score"] as? Double) ?? 0, Int((t["quality"] as? Double) ?? 0))
+            })
+        case "filtered":
+            return list(result, empty: "Nothing filtered.", suffix: { t in "\n      ↳ \(t["reason"] as? String ?? "")" })
+        case "why":
+            guard let r = result as? [String: Any] else { return "" }
+            var out = [line(r), "  quality \(Int((r["quality"] as? Double) ?? 0)) (min \(Int((r["min_quality"] as? Double) ?? 0))) · \(r["verdict"] ?? "") · \(r["state"] ?? "")"]
+            out += (r["rules"] as? [String] ?? []).map { "    \($0)" }
+            if (r["rules"] as? [String] ?? []).isEmpty { out.append("    (no rule matched)") }
+            return out.joined(separator: "\n")
         case "search":
             return list(result, empty: "No sets found.")
         case "history":

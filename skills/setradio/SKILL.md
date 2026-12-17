@@ -14,7 +14,9 @@ Run `setradio help` for the full command list. Full guide: `~/Code/orgs/pascalwh
 - Find sets: `setradio search "<artist> live set"`, then `setradio next <id>` for the ones that fit
 - Dislike the current set: `setradio ban`. Like it: `setradio love`
 - Curate: `setradio queue 20`, `setradio move <id> 0`, `setradio remove <id>`
+- Why a set was kept or dropped: `setradio why <id|url>`. What the filter dropped lately: `setradio filtered`
+- Tune the filter: `setradio config trustedChannels '["Name"]'`, `blockedChannels`, `minQuality`
 - Settings, applied live: `setradio config`, `setradio config <key> <json>`
 
 Always quote URLs. `next`, `playnow`, `seed` and `search` take up to a minute.
-Before changing taste-related settings (seeds, denyWords, banning many sets), say what you will change.
+Before changing taste-related settings (seeds, denyWords, trusted/blocked channels, minQuality, banning many sets), say what you will change.

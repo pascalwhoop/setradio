@@ -6,6 +6,10 @@ struct Track: Codable, Hashable {
     var title: String
     var duration: Double
     var channel: String?
+    /// Only known for sets found via Up Next (the watch page shows them); nil = unknown.
+    var verified: Bool? = nil
+    var views: Int? = nil
+    var ageDays: Int? = nil
 
     var url: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
 }
@@ -28,6 +32,17 @@ struct Config: Codable {
     /// Whole-word title filters (case-insensitive) that keep drift out.
     var denyWords: [String] = Config.defaultDenyWords
     var ytdlpPath: String = "/opt/homebrew/bin/yt-dlp"
+    /// Sets scoring below this are never queued (see `setradio why <id>`). 0 = drop only clear filler.
+    var minQuality: Double = 1
+    /// Channels whose sets always count as real (added to the built-in list of series like Cercle).
+    var trustedChannels: [String] = []
+    /// Channels never to play from. Banning two sets from one channel blocks it too.
+    var blockedChannels: [String] = []
+    /// Bumped when defaults change in a way existing config files should pick up.
+    var version: Int = Config.currentVersion
+    static let currentVersion = 2
+    /// Deny words added in version 2 (merged into older config files once).
+    static let v2DenyWords = ["trance", "psytrance", "bounce", "hard techno", "schranz", "hardgroove"]
 
     static let defaultSeeds = [
         "K6XiDub2Wc4", // Kerri Chandler | Boiler Room New York
@@ -45,7 +60,7 @@ struct Config: Codable {
         "piano", "jazz", "classical", "christmas", "xmas", "90s", "80s", "podcast", "interview",
         "documentary", "reaction", "tutorial", "gta", "ingame", "in-game", "nightcore", "phonk",
         "reggaeton", "guetta", "avicii", "chainsmokers", "kygo", "coldplay", "bieber", "4k uhd",
-    ]
+    ] + v2DenyWords
 
     init() {}
 
@@ -62,6 +77,10 @@ struct Config: Codable {
         maxSetMinutes = try c.decodeIfPresent(Double.self, forKey: .maxSetMinutes) ?? d.maxSetMinutes
         denyWords = try c.decodeIfPresent([String].self, forKey: .denyWords) ?? d.denyWords
         ytdlpPath = try c.decodeIfPresent(String.self, forKey: .ytdlpPath) ?? d.ytdlpPath
+        minQuality = try c.decodeIfPresent(Double.self, forKey: .minQuality) ?? d.minQuality
+        trustedChannels = try c.decodeIfPresent([String].self, forKey: .trustedChannels) ?? d.trustedChannels
+        blockedChannels = try c.decodeIfPresent([String].self, forKey: .blockedChannels) ?? d.blockedChannels
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
     }
 }
 
@@ -86,6 +105,9 @@ struct State: Codable {
     var seedFetchedAt: [String: Date] = [:]
     var playlistSeeds: [String] = []
     var playlistsFetchedAt: Date? = nil
+    /// How many sets you banned per channel (lowercased). Two bans block the channel.
+    /// Optional so older state.json files still decode.
+    var bannedChannels: [String: Int]? = nil
 }
 
 enum Paths {

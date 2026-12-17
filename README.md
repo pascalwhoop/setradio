@@ -13,7 +13,7 @@ It plays audio only and keeps 10–20 hours of sets downloaded ahead.
 
 | Action | Effect |
 |---|---|
-| ♥ Love | The set becomes a strong seed (weight 3). Its mix is fetched at once, and its best match plays after the current set. |
+| ♥ Love | The set becomes a strong seed (weight 3). Its recommendations are fetched at once, and its best match plays after the current set. |
 | Play the set to ≥ 80 % | It becomes a seed (weight 2). |
 | Skip | Next set. No penalty. |
 | Not for me | Never play it again. Never seed from it. |
@@ -24,17 +24,44 @@ Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (m
 
 - `seeds`: video IDs or URLs that define your sound.
 - `seedPlaylists`: your YouTube playlist URLs (public or unlisted). Sets in these are used to steer and are not replayed.
-- `cookiesFromBrowser`: for example `"brave"`. The mixes then use your YouTube account signal. macOS asks for keychain access once.
+- `cookiesFromBrowser`: for example `"brave"`. yt-dlp then uses your YouTube login for Mix listings and downloads. macOS asks for keychain access once. (Up Next is still fetched anonymously.)
 - `minCachedHours` / `maxCachedHours`: cache hysteresis (default 10 / 20 h ≈ 1.2 GB).
 - `minSetMinutes` / `maxSetMinutes`: length filter (default 40–240 min).
-- `denyWords`: whole-word title filter that removes drift (EDM, hip hop, lofi, …).
+- `denyWords`: whole-word title filter that removes drift (EDM, hip hop, lofi, trance, …).
+- `minQuality`: sets that score below this are never queued (default 1). See below.
+- `trustedChannels` / `blockedChannels`: extra channels to always trust or never play.
 
 ## How it picks sets
 
-For up to 3 seeds per refill, it fetches the YouTube "Mix" (`watch?v=ID&list=RDID`) with `yt-dlp --flat-playlist`.
-It keeps only sets that pass the length and word filters, and gives each a score: seed weight × position in the mix.
-Scores add up across seeds, so a set that many of your seeds recommend rises to the top.
-It downloads the highest-scored set as m4a (AAC 128k) one at a time, until 20 h are cached. Played sets are deleted.
+For up to 3 seeds per refill, it reads the seed's YouTube **Up next** column: the autoplay pick plus about 20 related
+videos. The set that is playing now is always a seed too, so the station follows YouTube's own autoplay chain.
+If Up next gives fewer than 3 usable sets, it also reads the seed's "Mix" (`watch?v=ID&list=RDID`) with yt-dlp.
+
+Each recommendation must pass the length filter, the deny words and the **quality filter**. Each set gets a score:
+seed weight × position (the autoplay pick counts most). Scores add up across seeds, and quality multiplies them
+(up to 2×). It downloads the best set as m4a (AAC 128k) one at a time, until 20 h are cached. Played sets are deleted.
+
+### Quality filter
+
+YouTube recommends many faceless compilations ("Afro House 2026 | Black Coffee Style Vol. 31 ☕️", "Deep Work Music",
+"Morning Coffee House Mix"). Each rule adds or removes points. Sets below `minQuality` (default 1) are dropped.
+
+| Points | Rule |
+|---|---|
+| +3 | Trusted channel: built-in series (Cercle, Boiler Room, Mixmag, HÖR, Anjunadeep, …), `trustedChannels`, and channels of sets you loved or put in your seed playlist |
+| +2 | The title names an event, venue or series (`@`, `live at`, `for Cercle`, `b2b`, `Full Set`, festival names, …) |
+| +2 | Posted by the artist (the title starts with the channel name) |
+| +1 | Verified channel; over 1M views; "Artist – Title" format |
+| −4 | "Artist style" compilation |
+| −3 | Mood or activity wording (focus, work, coffee, cozy, vibes, …), ignored for trusted channels; concert or fan edits; compilations ("best of", "tribute", "mixed by") |
+| −2 | Numbered volumes; emoji; genre-only title without an artist; lists of other artists |
+| −10 | Blocked channel. Banning 2 sets from one channel blocks it (unless you trust it in config) |
+
+A reupload of a set you already have (same length within 3 s, same first word) is skipped.
+`setradio why <id>` shows the rules for one set; `setradio filtered` lists what was dropped and why.
+On 360 real recommendations it caught all labelled filler and dropped none of the real sets it was tuned on.
+On a fresh blind batch of 85 it caught 31 of 35 filler videos and wrongly dropped 1 of 50 real sets.
+It reads titles and channels, so it catches compilation channels, not AI-generated audio as such.
 
 ## Agents (Claude Code, Codex, …)
 
@@ -66,7 +93,8 @@ Files: `~/Library/Application Support/SetRadio/` (`config.json`, `state.json`, `
 Headless checks, with a separate data folder so they do not touch your queue:
 
 ```bash
-SETRADIO_HOME=/tmp/sr .build/release/SetRadio --selftest     # fetch mixes, cache ~1.5h, print queue
+SETRADIO_HOME=/tmp/sr .build/release/SetRadio --selftest     # fetch recommendations, cache ~1.5h, print queue
+printf 'ID\t4264\tCercle\t1\t\t\tSome title\n' | .build/release/SetRadio --rate   # score titles offline
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio --playtest     # muted: rollover, skip, ban, jump, steer
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio --steer <id>   # steer toward one video
 ```

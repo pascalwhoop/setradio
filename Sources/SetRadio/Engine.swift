@@ -37,6 +37,12 @@ final class Engine {
     func loadConfig() {
         if let d = try? Data(contentsOf: Paths.config) {
             do { config = try JSONDecoder.iso.decode(Config.self, from: d) } catch { log("config.json invalid, using defaults: \(error)") }
+            if config.version < 2 {
+                config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) }
+                config.version = Config.currentVersion
+                saveConfig()
+                log("config upgraded to v2 (new deny words, quality filter keys)")
+            }
         } else {
             saveConfig() // write defaults so the user has something to edit
         }
@@ -56,6 +62,7 @@ final class Engine {
     /// Ban a set that isn't playing: drop it from the queue and pool, delete its file.
     func ban(_ id: String) {
         state.banned.insert(id)
+        noteChannelBan(id)
         state.queue.removeAll { $0 == id }
         state.pool[id] = nil
         state.loved.removeAll { $0 == id }
@@ -157,6 +164,7 @@ final class Engine {
         state.history.append(id)
         if ban {
             state.banned.insert(id)
+            noteChannelBan(id)
             state.loved.removeAll { $0 == id }
             state.finished.removeAll { $0 == id }
             log("banned \(title(id))")
@@ -247,26 +255,24 @@ final class Engine {
         var promoted: [Track] = []
         do {
             setActivity("Steering toward \(title(seed).prefix(30))…")
-            let items = try await yt.mix(for: seed)
+            let r = await recommendations(for: seed)
+            if r.failed { throw YTError.failed(0, "no recommendations for \(seed)") }
             state.seedFetchedAt[seed] = Date()
             let ex = excluded()
             var picks: [Track] = []
-            var accepted = 0
-            for (idx, t) in items.enumerated() where t.id != seed && acceptable(t) {
-                accepted += 1
-                state.tracks[t.id] = t
-                state.pool[t.id, default: 0] += 3 * (1 + 1 / (1 + Double(idx) / 25))
+            for (idx, t) in r.sets.enumerated() {
+                state.pool[t.id, default: 0] += 3 * (1 + 1 / (1 + Double(idx) / 5))
                 if picks.count < count, !ex.contains(t.id) { picks.append(t) }
             }
-            log("steer \(title(seed)): \(items.count) items, \(accepted) sets, \(ex.count) excluded, promoting \(picks.map { $0.title.prefix(40) })")
-            // YouTube serves a different mix per request; some are all short tracks. Try once more.
+            log("steer \(title(seed)): \(r.sets.count) sets, \(ex.count) excluded, promoting \(picks.map { $0.title.prefix(40) })")
+            // The Mix fallback differs per request; some are all short tracks. Try once more.
             if picks.isEmpty && attempt < 2 {
                 try? await Task.sleep(for: .seconds(2))
                 return await steerNow(seed, count: count, attempt: attempt + 1)
             }
             if picks.isEmpty {
-                // Mix is all single tracks: find sets by the artists in it instead.
-                let found = await setsByArtists(in: items, weight: 3)
+                // Nothing usable: find sets by the artists in the Mix instead.
+                let found = await setsByArtists(in: r.mixItems, weight: 3)
                 let ex2 = excluded()
                 picks = Array(found.filter { !ex2.contains($0.id) }.prefix(count))
                 log("steer \(title(seed)) via artists: promoting \(picks.map { $0.title.prefix(40) })")
@@ -431,24 +437,103 @@ final class Engine {
         return s
     }
 
+    /// Pool entries that could be downloaded now. Re-checked against the current rules, so
+    /// tightening the filter (or banning a channel) also cleans what was collected before.
     private func eligiblePool() -> [String] {
         let ex = excluded()
-        return state.pool.keys.filter { !ex.contains($0) }
+        return state.pool.keys.filter { id in
+            guard !ex.contains(id), let t = state.tracks[id] else { return false }
+            return acceptable(t) && !isDuplicateOfKnown(t)
+        }
     }
 
     private func bestCandidate() -> String? {
-        let ex = excluded()
-        return state.pool.filter { !ex.contains($0.key) }.max { $0.value < $1.value }?.key
+        eligiblePool().max { rank($0) < rank($1) }
     }
 
+    /// Candidates in pick order, for `setradio candidates`.
+    func rankedCandidates() -> [(Track, Double)] {
+        eligiblePool().compactMap { id in state.tracks[id].map { ($0, rank(id)) } }.sorted { $0.1 > $1.1 }
+    }
+
+    /// Length, deny words and quality. Your own picks (`next`, `playnow`) skip this.
     func acceptable(_ t: Track) -> Bool {
-        guard t.duration >= config.minSetMinutes * 60, t.duration <= config.maxSetMinutes * 60 else { return false }
-        let title = t.title.lowercased()
-        for w in config.denyWords {
-            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: w.lowercased()) + "\\b"
-            if title.range(of: pattern, options: .regularExpression) != nil { return false }
+        rejection(t) == nil
+    }
+
+    /// Why a set would not be queued, or nil if it would.
+    func rejection(_ t: Track) -> String? {
+        guard t.duration >= config.minSetMinutes * 60, t.duration <= config.maxSetMinutes * 60 else {
+            return t.duration == 0 ? "unknown length (live stream?)" : "length \(fmtDuration(t.duration)) outside \(Int(config.minSetMinutes))-\(Int(config.maxSetMinutes)) min"
         }
-        return true
+        if let w = Engine.denyHit(t.title, config.denyWords) { return "deny word \"\(w)\"" }
+        let q = quality(t)
+        if q.score < config.minQuality {
+            return "quality \(Int(q.score)) < \(Int(config.minQuality)): " + (q.reasons.isEmpty ? "nothing marks it as a real set" : q.reasons.joined(separator: ", "))
+        }
+        return nil
+    }
+
+    // MARK: quality
+
+    private var qctxCache: (Date, QualityContext)?
+
+    func quality(_ t: Track) -> QualityVerdict {
+        if qctxCache == nil || Date().timeIntervalSince(qctxCache!.0) > 10 {
+            qctxCache = (Date(), Engine.qualityContext(config: config, state: state))
+        }
+        return Quality.rate(t, qctxCache!.1)
+    }
+
+    private func noteChannelBan(_ id: String) {
+        var counts = state.bannedChannels ?? [:]
+        for c in Quality.channelPieces(state.tracks[id]?.channel) { counts[c, default: 0] += 1 }
+        state.bannedChannels = counts
+        qctxCache = nil
+    }
+
+    /// Ranking: recommendation score, boosted up to 2x by quality.
+    func rank(_ id: String) -> Double {
+        let base = state.pool[id] ?? 0
+        guard let t = state.tracks[id] else { return base }
+        return base * (1 + 0.15 * min(max(quality(t).score, 0), 7))
+    }
+
+    /// Already have this set under another upload (reuploads are common for big sets)?
+    private func isDuplicateOfKnown(_ t: Track) -> Bool {
+        var known = state.queue + state.history.suffix(300) + state.playlistSeeds
+        if let c = state.current { known.append(c) }
+        known.append(contentsOf: inFlight)
+        return known.contains { k in state.tracks[k].map { Quality.isDuplicate(t, of: $0) } ?? false }
+    }
+
+    nonisolated static func denyHit(_ title: String, _ words: [String]) -> String? {
+        let title = title.lowercased()
+        return words.first { w in
+            title.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w.lowercased()) + "\\b", options: .regularExpression) != nil
+        }
+    }
+
+    nonisolated static func readConfig() -> Config {
+        (try? Data(contentsOf: Paths.config)).flatMap { try? JSONDecoder.iso.decode(Config.self, from: $0) } ?? Config()
+    }
+
+    nonisolated static func readState() -> State {
+        (try? Data(contentsOf: Paths.state)).flatMap { try? JSONDecoder.iso.decode(State.self, from: $0) } ?? State()
+    }
+
+    /// Trusted = built-in series + config + channels of sets you loved or playlisted.
+    /// Blocked = config + channels with 2+ bans (unless you trusted them in config).
+    nonisolated static func qualityContext(config: Config, state: State) -> QualityContext {
+        let explicit = Set((Quality.defaultTrustedChannels + config.trustedChannels).map { $0.lowercased() })
+        var trusted = explicit
+        for id in state.loved + state.playlistSeeds {
+            if let t = state.tracks[id] { trusted.formUnion(Quality.channelPieces(t.channel)) }
+        }
+        var blocked = Set(config.blockedChannels.map { $0.lowercased() })
+        for (c, n) in state.bannedChannels ?? [:] where n >= 2 && !explicit.contains(c) { blocked.insert(c) }
+        trusted.subtract(blocked)
+        return QualityContext(trusted: trusted, blocked: blocked)
     }
 
     /// Seeds, weighted: loved 3, finished 2, config/playlist 1. Least-recently-fetched first.
@@ -458,6 +543,8 @@ final class Engine {
         for id in state.playlistSeeds { w[id] = max(w[id] ?? 0, 1) }
         for id in state.finished.suffix(40) { w[id] = max(w[id] ?? 0, 2) }
         for id in state.loved { w[id] = 3 }
+        // What's playing now seeds too: YouTube's autoplay chain continues from it.
+        if let c = state.current { w[c] = max(w[c] ?? 0, 2) }
         for id in state.banned { w[id] = nil }
         let now = Date()
         func staleness(_ id: String) -> Double {
@@ -469,41 +556,99 @@ final class Engine {
             .prefix(n).map { ($0.key, $0.value) }
     }
 
-    private func refillPool() async {
+    func refillPool() async {
         if let f = lastFetchFailure, Date().timeIntervalSince(f) < 120 { return }
         var seeds = pickSeeds(3)
         if seeds.isEmpty {
-            // Everything fetched recently: allow re-fetching the oldest (mixes change over time).
+            // Everything fetched recently: allow re-fetching the oldest (recommendations change).
             state.seedFetchedAt = [:]
             seeds = pickSeeds(3)
         }
         for (seed, weight) in seeds {
-            setActivity("Asking YouTube for sets like \(title(seed).prefix(30))…")
-            do {
-                let items = try await yt.mix(for: seed)
-                state.seedFetchedAt[seed] = Date()
-                var added = 0
-                for (idx, t) in items.enumerated() {
-                    if idx == 0, t.id == seed {
-                        if state.tracks[seed] == nil { state.tracks[seed] = t }
-                        // Config seeds are fair game to play too (you may not have heard them).
-                        if acceptable(t), state.pool[seed] == nil { state.pool[seed] = weight }
-                        continue
-                    }
-                    guard acceptable(t) else { continue }
-                    state.tracks[t.id] = t
-                    // Consensus: items recommended from several seeds accumulate score.
-                    state.pool[t.id, default: 0] += weight * (1 + 1 / (1 + Double(idx) / 25))
-                    added += 1
-                }
-                log("mix of \(title(seed)): \(items.count) items, \(added) sets accepted")
-                if added == 0 { _ = await setsByArtists(in: items, weight: weight) }
-            } catch {
-                log("mix fetch failed for \(seed): \(error)")
-                lastFetchFailure = Date()
+            setActivity("Asking YouTube what plays after \(title(seed).prefix(30))…")
+            let r = await recommendations(for: seed)
+            if r.failed { lastFetchFailure = Date(); continue }
+            state.seedFetchedAt[seed] = Date()
+            // Config seeds are fair game to play too (you may not have heard them).
+            if let st = state.tracks[seed], acceptable(st), state.pool[seed] == nil, !excluded().contains(seed) {
+                state.pool[seed] = weight
             }
+            for (idx, t) in r.sets.enumerated() {
+                // Consensus: sets recommended after several seeds accumulate score.
+                state.pool[t.id, default: 0] += weight * (1 + 1 / (1 + Double(idx) / 5))
+            }
+            if r.sets.isEmpty { _ = await setsByArtists(in: r.mixItems, weight: weight) }
         }
         save()
+    }
+
+    struct Recommendations {
+        var sets: [Track] = []      // accepted, best first (autoplay pick first)
+        var mixItems: [Track] = []  // raw Mix listing, for the artist fallback
+        var failed = false
+    }
+
+    /// What YouTube plays after `seed`: its Up Next column (the autoplay chain), falling back to
+    /// the seed's Mix when Up Next has fewer than 3 usable sets.
+    func recommendations(for seed: String) async -> Recommendations {
+        var r = Recommendations()
+        var upNextOK = false
+        do {
+            let (auto, items) = try await YT.upNext(for: seed)
+            upNextOK = true
+            var ordered = items.filter { $0.id != seed }
+            if let a = auto, let i = ordered.firstIndex(where: { $0.id == a }) { ordered.insert(ordered.remove(at: i), at: 0) }
+            for t in ordered { consider(t, into: &r) }
+            log("up next of \(title(seed)): \(items.count) videos, \(r.sets.count) sets pass")
+        } catch {
+            log("up next failed for \(seed): \(error)")
+        }
+        if r.sets.count < 3 {
+            do {
+                let items = try await yt.mix(for: seed)
+                r.mixItems = items
+                if let first = items.first, first.id == seed { remember(first) }
+                let before = r.sets.count
+                for t in items where t.id != seed && !r.sets.contains(where: { $0.id == t.id }) { consider(t, into: &r) }
+                log("mix of \(title(seed)): \(items.count) items, \(r.sets.count - before) more sets pass")
+            } catch {
+                log("mix fetch failed for \(seed): \(error)")
+                if !upNextOK { r.failed = true }
+            }
+        }
+        return r
+    }
+
+    private func consider(_ t: Track, into r: inout Recommendations) {
+        remember(t)
+        let merged = state.tracks[t.id] ?? t
+        if let why = rejection(merged) {
+            // Single tracks are obvious; only keep the interesting rejections for `filtered`.
+            guard !why.hasPrefix("length") else { return }
+            recentRejected.removeAll { $0.0.id == t.id }
+            recentRejected.append((merged, why))
+            if recentRejected.count > 150 { recentRejected.removeFirst(recentRejected.count - 150) }
+        } else if isDuplicateOfKnown(merged) {
+            recentRejected.append((merged, "same set as one you already have (reupload)"))
+        } else {
+            r.sets.append(merged)
+        }
+    }
+
+    /// Recently dropped recommendations and why (in memory; `setradio filtered`).
+    private(set) var recentRejected: [(Track, String)] = []
+
+    /// Store metadata without losing what Up Next told us (Mix listings lack badge/views/age).
+    private func remember(_ t: Track) {
+        var t = t
+        if let old = state.tracks[t.id] {
+            t.verified = t.verified ?? old.verified
+            t.views = t.views ?? old.views
+            t.ageDays = t.ageDays ?? old.ageDays
+            t.channel = t.channel ?? old.channel
+            if t.duration == 0 { t.duration = old.duration }
+        }
+        state.tracks[t.id] = t
     }
 
     private func refreshPlaylistsIfNeeded() async {

@@ -22,7 +22,10 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 | Command | Purpose |
 |---|---|
 | `status` | playing, current set (id, title, position_s, duration_s, loved), cached_hours, queue_count, activity |
-| `queue [n]` / `history [n]` / `candidates [n]` | the downloaded queue in order / recent plays with flags / scored pool not yet downloaded |
+| `queue [n]` / `history [n]` | the downloaded queue in order / recent plays with flags |
+| `candidates [n]` | next sets to download, best first: rank and quality (`q+5`) |
+| `filtered [n]` | recommendations the filters dropped, with the reason |
+| `why <id>` | quality score of one set, rule by rule, and whether it would be queued |
 | `seeds` | config seeds, playlists, playlist sets, loved, recently finished |
 | `play` `pause` `toggle` `skip` | transport |
 | `seek <s>` / `jump <±s>` | absolute / relative position in the current set |
@@ -51,15 +54,27 @@ setradio queue 100 --json | jq -r '.result[] | select(.channel=="Some Channel") 
 # Steer the whole station toward a playlist someone shared
 setradio seed "https://youtube.com/playlist?list=PL..."
 
+# Why was this dropped (or kept)?
+setradio why "https://www.youtube.com/watch?v=..."
+
+# Trust a channel the filter is too strict on / block one it lets through
+setradio config trustedChannels '["Chris Luno"]'
+setradio config blockedChannels '["Paxtone"]'
+
 # Keep drift out: add a deny word
 setradio config denyWords "$(setradio config denyWords --json | jq -c '.result.denyWords + ["calvin harris"]')"
 ```
 
 ## How picking works (for reasoning about results)
 
-Candidates come from YouTube "Mix" lists (`watch?v=ID&list=RDID`) of seed sets. They are filtered by length (40–240 min)
-and whole-word `denyWords`. Scores add up across seeds. If a seed's mix has only single tracks (common for melodic sets),
-SetRadio searches "<artist> live set" for the most frequent artists in that mix.
+Candidates come from each seed's YouTube **Up next** column (autoplay pick first), read from the watch page. The set
+playing now is always a seed (weight 2), so the station follows YouTube's autoplay chain. When Up next has fewer than
+3 usable sets, the seed's "Mix" list (`watch?v=ID&list=RDID`) is added. If both are empty, SetRadio searches
+"<artist> live set" for the most frequent artists in the Mix.
+
+Filters: length (40–240 min), whole-word `denyWords`, and the quality score (`minQuality`, default 1). The README lists
+the rules. Quality also multiplies the rank (up to 2×). Trusted channels: built-ins, `trustedChannels`, and channels of
+loved or playlist sets. Two bans from one channel block it. Use `why` before telling the user why something played.
 Loved sets weigh 3, finished sets (≥80 % played) 2, config/playlist seeds 1. Playlist sets are seeds only and are never replayed.
 
 ## Files (read-only for agents unless asked)
