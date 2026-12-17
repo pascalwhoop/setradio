@@ -12,6 +12,9 @@ codesign --force --sign - "$APP"
 echo "built $APP"
 if [[ "${1:-}" == "--install" ]]; then
   mkdir -p ~/Applications
+  # Restarting the app stops the music: remember if it was playing and resume afterwards.
+  was_playing=0
+  if ~/.local/bin/setradio status 2>/dev/null | head -1 | grep -q '^Playing'; then was_playing=1; fi
   pkill -x SetRadio || true
   rm -rf ~/Applications/SetRadio.app
   cp -R "$APP" ~/Applications/
@@ -21,4 +24,7 @@ if [[ "${1:-}" == "--install" ]]; then
   mkdir -p ~/.local/bin
   ln -sf ~/Applications/SetRadio.app/Contents/MacOS/SetRadio ~/.local/bin/setradio
   echo "installed ~/Applications/SetRadio.app and ~/.local/bin/setradio"
+  sleep 1
+  open -g ~/Applications/SetRadio.app
+  if [[ $was_playing == 1 ]]; then sleep 3; ~/.local/bin/setradio play >/dev/null && echo "resumed playback"; fi
 fi

@@ -24,7 +24,7 @@ Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (m
 
 - `seeds`: video IDs or URLs that define your sound.
 - `seedPlaylists`: your YouTube playlist URLs (public or unlisted). Sets in these are used to steer and are not replayed.
-- `cookiesFromBrowser`: for example `"brave"`. yt-dlp then uses your YouTube login for Mix listings and downloads. macOS asks for keychain access once. (Up Next is still fetched anonymously.)
+- `cookiesFromBrowser`: `"brave"`, `"chrome"`, `"firefox"`, `"safari"`, `"edge"`, … Makes Up Next personal: SetRadio reads only your youtube.com cookies from that browser (with yt-dlp's cookie reader), keeps them in memory, refreshes them every 6 h, and sends them only with the Up Next request. Downloads and Mix listings stay signed out. macOS asks once to allow access to "<Browser> Safe Storage" (again after yt-dlp upgrades). Safari also needs Full Disk Access. `setradio status` shows whether recommendations are personal.
 - `minCachedHours` / `maxCachedHours`: cache hysteresis (default 10 / 20 h ≈ 1.2 GB).
 - `minSetMinutes` / `maxSetMinutes`: length filter (default 40–240 min).
 - `denyWords`: whole words matched against title and channel; removes drift (EDM, hip hop, lofi, trance, off-genre artists, …).

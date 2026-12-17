@@ -24,6 +24,7 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "history", args: "[limit=20]", help: "Recently played, newest first, with finished/loved/banned flags."),
     .init(name: "candidates", args: "[limit=20]", help: "Next sets to download, best first: rank (recommendation x quality) and quality score."),
     .init(name: "filtered", args: "[limit=20]", help: "Recommendations the filters dropped, with the reason. Use to tune minQuality/trustedChannels."),
+    .init(name: "upnext", args: "[id|url]", help: "What YouTube plays after a set (default: current), after filters, and whether the fetch was signed in. Changes nothing."),
     .init(name: "why", args: "<id|url>", help: "Quality score of a set, rule by rule, and whether it would be queued."),
     .init(name: "seeds", args: "", help: "What steers recommendations: config seeds, playlists, loved, finished."),
     .init(name: "play", args: "", help: "Start or resume playback."),
@@ -108,6 +109,7 @@ final class Control {
             "cached_hours": (engine.cachedHours * 10).rounded() / 10,
             "queue_count": engine.state.queue.count,
             "activity": engine.activity,
+            "recommendations": engine.recommendationMode,
             "data_dir": Paths.home.path,
         ]
         if let id = player.currentID {
@@ -155,6 +157,12 @@ final class Control {
                 dropped.append(d)
             }
             return Array(dropped.prefix(limit(a)))
+        case "upnext":
+            let v = try id(a, defaultCurrent: true)
+            let r = await engine.recommendations(for: v)
+            if r.failed { throw Failure(message: "couldn't fetch recommendations for \(v)") }
+            return ["seed": trackDict(v), "recommendations": engine.recommendationMode,
+                    "sets": r.sets.map { t in trackDict(t.id).merging(["quality": engine.quality(t).score]) { $1 } }]
         case "why":
             let v = try id(a)
             if engine.state.tracks[v] == nil, let meta = try? await engine.yt.list("https://www.youtube.com/watch?v=\(v)", limit: 1).first {
@@ -492,6 +500,7 @@ enum Render {
         }
         let hours = r["cached_hours"].map { "\($0)" } ?? "?"
         out.append("  \(hours)h cached · \(r["queue_count"] ?? 0) sets queued · \(r["activity"] ?? "")")
+        if let m = r["recommendations"] as? String { out.append("  recommendations: \(m)") }
         return out.joined(separator: "\n")
     }
 
@@ -516,6 +525,11 @@ enum Render {
             })
         case "filtered":
             return list(result, empty: "Nothing filtered.", suffix: { t in "\n      ↳ \(t["reason"] as? String ?? "")" })
+        case "upnext":
+            guard let r = result as? [String: Any] else { return "" }
+            var out = ["After: " + line(r["seed"] as? [String: Any] ?? [:]), "Recommendations: \(r["recommendations"] ?? "")"]
+            out.append(list(r["sets"], empty: "  (nothing passed the filters)", prefix: { _, t in String(format: "  q%+d  ", Int((t["quality"] as? Double) ?? 0)) }))
+            return out.joined(separator: "\n")
         case "why":
             guard let r = result as? [String: Any] else { return "" }
             var out = [line(r), "  quality \(Int((r["quality"] as? Double) ?? 0)) (min \(Int((r["min_quality"] as? Double) ?? 0))) · \(r["verdict"] ?? "") · \(r["state"] ?? "")"]

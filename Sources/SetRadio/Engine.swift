@@ -30,7 +30,36 @@ final class Engine {
         cleanupCache()
     }
 
-    var yt: YT { YT(exe: config.ytdlpPath, cookiesFromBrowser: config.cookiesFromBrowser) }
+    var yt: YT { YT(exe: config.ytdlpPath) }
+
+    // MARK: personal recommendations (browser cookies, Up Next only)
+
+    private var cookieHeader: String?
+    private var cookieBrowser: String?
+    private var cookieFetchedAt: Date?
+    /// For `status`: "personal (brave)", "anonymous", or why cookies failed.
+    private(set) var recommendationMode = "anonymous"
+
+    /// Cookie header for Up Next, refreshed every 6 h (1 h after a failure). nil = anonymous.
+    private func personalCookies() async -> String? {
+        guard let browser = config.cookiesFromBrowser?.trimmingCharacters(in: .whitespaces), !browser.isEmpty else {
+            cookieHeader = nil; recommendationMode = "anonymous"; return nil
+        }
+        let maxAge: TimeInterval = cookieHeader == nil ? 3600 : 6 * 3600
+        if browser == cookieBrowser, let t = cookieFetchedAt, Date().timeIntervalSince(t) < maxAge { return cookieHeader }
+        cookieBrowser = browser
+        cookieFetchedAt = Date()
+        do {
+            cookieHeader = try await YT.browserCookieHeader(browser: browser, ytdlpPath: config.ytdlpPath)
+            recommendationMode = "personal (\(browser))"
+            log("read YouTube cookies from \(browser): \(cookieHeader!.split(separator: ";").count) cookies")
+        } catch {
+            cookieHeader = nil
+            recommendationMode = "anonymous (\(browser) cookies failed: \(String("\(error)".prefix(120))))"
+            log("cookies from \(browser) failed: \(error)")
+        }
+        return cookieHeader
+    }
 
     // MARK: persistence
 
@@ -56,6 +85,7 @@ final class Engine {
 
     /// Apply a new config immediately (used by the CLI) and persist it.
     func updateConfig(_ c: Config) {
+        if c.cookiesFromBrowser != config.cookiesFromBrowser { cookieFetchedAt = nil }
         config = c
         saveConfig()
         kick()
@@ -599,12 +629,17 @@ final class Engine {
         var r = Recommendations()
         var upNextOK = false
         do {
-            let (auto, items) = try await YT.upNext(for: seed)
+            let cookies = await personalCookies()
+            let (auto, items, signedIn) = try await YT.upNext(for: seed, cookieHeader: cookies)
             upNextOK = true
+            if cookies != nil && !signedIn {
+                recommendationMode = "anonymous (cookies sent but YouTube says signed out)"
+                cookieFetchedAt = nil // re-read next time
+            }
             var ordered = items.filter { $0.id != seed }
             if let a = auto, let i = ordered.firstIndex(where: { $0.id == a }) { ordered.insert(ordered.remove(at: i), at: 0) }
             for t in ordered { consider(t, into: &r) }
-            log("up next of \(title(seed)): \(items.count) videos, \(r.sets.count) sets pass")
+            log("up next of \(title(seed))\(signedIn ? " (signed in)" : ""): \(items.count) videos, \(r.sets.count) sets pass")
         } catch {
             log("up next failed for \(seed): \(error)")
         }

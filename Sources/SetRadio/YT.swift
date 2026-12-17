@@ -10,12 +10,43 @@ enum YTError: Error, CustomStringConvertible {
 /// Thin wrapper around the yt-dlp CLI. Audio only, never video.
 struct YT {
     let exe: String
-    let cookiesFromBrowser: String?
 
-    private var common: [String] {
-        var a = ["--no-update", "--no-warnings"]
-        if let b = cookiesFromBrowser, !b.isEmpty { a += ["--cookies-from-browser", b] }
-        return a
+    /// yt-dlp always runs signed out: downloads and Mix listings never touch your account.
+    /// Only the Up Next fetch uses your cookies (see `browserCookieHeader`).
+    private var common: [String] { ["--no-update", "--no-warnings"] }
+
+    /// Your YouTube cookies from a browser ("brave", "chrome", "firefox", "safari", "edge", "arc"...),
+    /// read with yt-dlp's own cookie reader (it handles the per-browser encryption; macOS asks
+    /// once for keychain access to "<Browser> Safe Storage"). Only youtube.com cookies are
+    /// returned, as a Cookie header. Nothing is written to disk.
+    static func browserCookieHeader(browser: String, ytdlpPath: String) async throws -> String {
+        // yt-dlp from Homebrew is a Python script; its shebang names the Python that has yt_dlp.
+        let script = URL(fileURLWithPath: ytdlpPath).resolvingSymlinksInPath()
+        guard let head = try? String(contentsOf: script, encoding: .utf8).split(separator: "\n").first,
+              head.hasPrefix("#!") else {
+            throw YTError.failed(0, "\(ytdlpPath) is not a Python script; can't reach yt-dlp's cookie reader")
+        }
+        let python = head.dropFirst(2).trimmingCharacters(in: .whitespaces).split(separator: " ").map(String.init)
+        let code = """
+        import sys
+        from yt_dlp.cookies import extract_cookies_from_browser
+        class Quiet:
+            def debug(self, *a, **k): pass
+            info = warning = debug
+            def error(self, m, *a, **k): print(m, file=sys.stderr)
+            def progress_bar(self): return None
+        jar = extract_cookies_from_browser(sys.argv[1], logger=Quiet())
+        for c in jar:
+            if (c.domain == 'youtube.com' or c.domain.endswith('.youtube.com')) and not c.is_expired():
+                print(c.name + '=' + c.value)
+        """
+        let (out, err, status) = try await runProcess(python[0], Array(python.dropFirst()) + ["-c", code, browser])
+        guard status == 0 else { throw YTError.failed(status, String(err.suffix(300))) }
+        let pairs = String(decoding: out, as: UTF8.self).split(separator: "\n").map(String.init)
+        guard pairs.contains(where: { $0.hasPrefix("SID=") || $0.hasPrefix("__Secure-3PSID=") }) else {
+            throw YTError.failed(0, "no YouTube login found in \(browser) (signed out, or another profile?)")
+        }
+        return pairs.joined(separator: "; ")
     }
 
     /// Flat listing of a YouTube mix or playlist (no downloads).
@@ -42,7 +73,7 @@ struct YT {
     /// with channel, verified badge, views and age. Read from the watch page (yt-dlp doesn't
     /// expose related videos). Anonymous unless `cookieHeader` is given. Live streams and
     /// anything without a parseable length come back with duration 0 (filtered later).
-    static func upNext(for id: String, cookieHeader: String? = nil) async throws -> (autoplay: String?, items: [Track]) {
+    static func upNext(for id: String, cookieHeader: String? = nil) async throws -> (autoplay: String?, items: [Track], signedIn: Bool) {
         var req = URLRequest(url: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=en&gl=US")!, timeoutInterval: 20)
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
@@ -53,6 +84,7 @@ struct YT {
             throw YTError.failed(Int32((resp as? HTTPURLResponse)?.statusCode ?? 0), "watch page for \(id)")
         }
         let html = String(decoding: data, as: UTF8.self)
+        let signedIn = html.contains("\"LOGGED_IN\":true")
         guard let start = html.range(of: "var ytInitialData = "),
               let end = html.range(of: ";</script>", range: start.upperBound..<html.endIndex),
               let root = try? JSONSerialization.jsonObject(with: Data(html[start.upperBound..<end.lowerBound].utf8)) else {
@@ -80,7 +112,7 @@ struct YT {
             }
             items.append(t)
         }
-        return (autoplay, items)
+        return (autoplay, items, signedIn)
     }
 
     private static func find(_ key: String, in o: Any) -> [Any] {
@@ -134,8 +166,11 @@ struct YT {
     }
 
     private func run(_ args: [String]) async throws -> (Data, String, Int32) {
-        let exe = self.exe
-        return try await withCheckedThrowingContinuation { cont in
+        try await YT.runProcess(exe, args)
+    }
+
+    static func runProcess(_ exe: String, _ args: [String]) async throws -> (Data, String, Int32) {
+        try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: exe)

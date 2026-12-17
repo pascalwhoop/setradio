@@ -25,6 +25,7 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 | `queue [n]` / `history [n]` | the downloaded queue in order / recent plays with flags |
 | `candidates [n]` | next sets to download, best first: rank and quality (`q+5`) |
 | `filtered [n]` | recommendations the filters dropped, with the reason |
+| `upnext [id]` | what YouTube plays after a set (default: current), filtered, and whether the fetch was signed in; changes nothing |
 | `why <id>` | quality score of one set, rule by rule, and whether it would be queued |
 | `seeds` | config seeds, playlists, playlist sets, loved, recently finished |
 | `play` `pause` `toggle` `skip` | transport |
