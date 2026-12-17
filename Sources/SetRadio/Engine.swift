@@ -114,10 +114,9 @@ final class Engine {
     func love(_ id: String) {
         guard !state.loved.contains(id) else { return }
         state.loved.append(id)
-        state.seedFetchedAt[id] = nil // fetch its mix soon
         log("loved \(title(id))")
         save()
-        kick()
+        steer(id)
     }
 
     func isLoved(_ id: String) -> Bool { state.loved.contains(id) }
@@ -128,16 +127,18 @@ final class Engine {
             let url = "https://www.youtube.com/playlist?list=\(pl)"
             if !config.seedPlaylists.contains(url) { config.seedPlaylists.append(url); saveConfig() }
             state.playlistsFetchedAt = nil
-            kick()
+            Task {
+                await refreshPlaylistsIfNeeded()
+                for seed in state.playlistSeeds.shuffled().prefix(2) { await steerNow(seed, count: 1) }
+            }
             return "Added seed playlist"
         }
         if let id = videoID(from: text) {
             if !state.loved.contains(id) { state.loved.append(id) }
             state.banned.remove(id)
-            state.seedFetchedAt[id] = nil
             save()
-            kick()
-            return "Added seed \(id)"
+            steer(id)
+            return "Steering toward \(id)"
         }
         return nil
     }
@@ -170,12 +171,65 @@ final class Engine {
             state.queue.insert(id, at: 0)
             log("picked: \(title(id)) is up next")
             save(); onChange?()
-            kick()
+            steer(id)
             return "Up next: \(title(id))"
         } catch {
             log("pick failed \(id): \(error)")
             return "Couldn't fetch that video"
         }
+    }
+
+    /// Make a new seed audible soon: fetch its mix now (bypassing the refill gates) and put
+    /// its best sets right after your explicit picks, instead of behind 20h of queue.
+    func steer(_ seed: String, count: Int = 2) {
+        Task { await steerNow(seed, count: count) }
+    }
+
+    func steerNow(_ seed: String, count: Int, attempt: Int = 1) async {
+        do {
+            setActivity("Steering toward \(title(seed).prefix(30))…")
+            let items = try await yt.mix(for: seed)
+            state.seedFetchedAt[seed] = Date()
+            let ex = excluded()
+            var picks: [Track] = []
+            var accepted = 0
+            for (idx, t) in items.enumerated() where t.id != seed && acceptable(t) {
+                accepted += 1
+                state.tracks[t.id] = t
+                state.pool[t.id, default: 0] += 3 * (1 + 1 / (1 + Double(idx) / 25))
+                if picks.count < count, !ex.contains(t.id) { picks.append(t) }
+            }
+            log("steer \(title(seed)): \(items.count) items, \(accepted) sets, \(ex.count) excluded, promoting \(picks.map { $0.title.prefix(40) })")
+            // YouTube serves a different mix per request; some are all short tracks. Try once more.
+            if picks.isEmpty && attempt < 2 {
+                try? await Task.sleep(for: .seconds(2))
+                await steerNow(seed, count: count, attempt: attempt + 1)
+                return
+            }
+            for t in picks {
+                state.pool[t.id] = nil
+                inFlight.insert(t.id)
+                do {
+                    _ = try await yt.downloadAudio(t.id)
+                    if !state.banned.contains(t.id) { insertAfterPicks(t.id) }
+                } catch {
+                    log("steer download failed \(t.id): \(error)")
+                }
+                inFlight.remove(t.id)
+                save(); onChange?()
+            }
+        } catch {
+            log("steer failed for \(seed): \(error)")
+        }
+        setActivity("Idle")
+    }
+
+    /// Insert after any loved sets at the head of the queue (your explicit "play next" picks).
+    private func insertAfterPicks(_ id: String) {
+        state.queue.removeAll { $0 == id }
+        var i = 0
+        while i < state.queue.count, state.loved.contains(state.queue[i]) { i += 1 }
+        state.queue.insert(id, at: i)
     }
 
     func title(_ id: String) -> String { state.tracks[id]?.title ?? id }

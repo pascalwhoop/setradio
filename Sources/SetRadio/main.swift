@@ -21,6 +21,65 @@ MainActor.assumeIsolated {
         RunLoop.main.run()
     }
 
+    if let i = CommandLine.arguments.firstIndex(of: "--steer"), i + 1 < CommandLine.arguments.count {
+        let engine = Engine()
+        let seed = CommandLine.arguments[i + 1]
+        Task { @MainActor in
+            await engine.steerNow(seed, count: 1)
+            print("queue head:", engine.state.queue.prefix(3).map { engine.title($0) })
+            exit(0)
+        }
+        RunLoop.main.run()
+    }
+
+    if CommandLine.arguments.contains("--playtest") {
+        // Headless, muted: end-of-set rollover, skip, ban, jump past end, steering.
+        let engine = Engine()
+        let player = Player(engine: engine)
+        player.setMuted(true)
+        engine.onChange = { player.queueChanged() }
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        var fails = 0
+        func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { fails += 1 } }
+        func exists(_ id: String?) -> Bool { id.map { FileManager.default.fileExists(atPath: Paths.audio($0).path) } ?? false }
+        Task { @MainActor in
+            if engine.state.queue.count < 4 {
+                var c = engine.config; c.minCachedHours = 6; c.maxCachedHours = 6
+                engine.setConfigForTesting(c)
+                await engine.tick()
+            }
+            print("queue: \(engine.state.queue.count) sets")
+            player.play(); await wait(2)
+            let a = player.currentID
+            check(player.isPlaying && a != nil, "plays \(engine.title(a ?? "-"))")
+
+            player.jump(1e7); await wait(6) // past the end -> clamp -> natural end -> next set
+            let b = player.currentID
+            check(b != nil && b != a && player.isPlaying, "rolls over to next set on end")
+            check(engine.state.history.last == a && engine.state.finished.contains(a!) && !exists(a), "ended set: in history, counted finished, file deleted")
+
+            player.skip(); await wait(2)
+            let c = player.currentID
+            check(c != nil && c != b && player.isPlaying, "skip plays next")
+            check(engine.state.history.last == b && !engine.state.banned.contains(b!) && !engine.state.finished.contains(b!), "skipped set: history, not banned, not finished")
+
+            player.skip(ban: true); await wait(2)
+            check(engine.state.banned.contains(c!) && player.currentID != c && player.isPlaying, "ban skips and bans")
+
+            player.pause(); player.jump(1e7); await wait(4)
+            check(!player.isPlaying, "jump past end while paused stays paused")
+
+            let before = engine.state.queue.first
+            if let seed = engine.state.history.first {
+                await engine.steerNow(seed, count: 1)
+                check(engine.state.queue.first != before, "steer puts a new set at the front of the queue: \(engine.title(engine.state.queue.first ?? "-"))")
+            }
+            print(fails == 0 ? "ALL PASS" : "\(fails) FAILED")
+            exit(fails == 0 ? 0 : 1)
+        }
+        RunLoop.main.run()
+    }
+
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

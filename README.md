@@ -7,18 +7,18 @@ It plays audio only and keeps 10–20 hours of sets downloaded ahead.
 
 - **Left-click** the menu-bar icon: play / pause. It resumes where you stopped, also after a restart.
 - **Right-click**: menu (now playing, skip, love, up next, cache status).
-- **Media keys / Control Center** work (play/pause, next, scrubbing).
+- **Media keys / Control Center**: play/pause, next and scrubbing are wired up through Now Playing. Not yet tested with physical keys.
 
 ## Steer it
 
 | Action | Effect |
 |---|---|
-| ♥ Love | The set becomes a strong seed (weight 3). |
+| ♥ Love | The set becomes a strong seed (weight 3). Its mix is fetched at once, and its best match plays after the current set. |
 | Play the set to ≥ 80 % | It becomes a seed (weight 2). |
 | Skip | Next set. No penalty. |
 | Not for me | Never play it again. Never seed from it. |
 | Play copied YouTube link next | Downloads that set now and plays it next. It also becomes a loved seed. Use it for sets people send you. |
-| Steer: seed from copied link | A video becomes a loved seed. A playlist URL adds every set in it as a seed. |
+| Steer: seed from copied link | A video becomes a loved seed, and its best two matches play next. A playlist URL adds every set in it as a seed. |
 
 Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (menu → Edit settings…). Restart the app after you edit it.
 
@@ -57,7 +57,13 @@ Requirements: `brew install yt-dlp ffmpeg deno`. Keep yt-dlp up to date (`brew u
 For login start, use menu → Open at login.
 
 Files: `~/Library/Application Support/SetRadio/` (`config.json`, `state.json`, `log.txt`, `cache/`).
-For a headless check, run `SETRADIO_HOME=/tmp/sr .build/release/SetRadio --selftest`. It fetches mixes, caches about 1.5 h and prints the queue.
+Headless checks, with a separate data folder so they do not touch your queue:
+
+```bash
+SETRADIO_HOME=/tmp/sr .build/release/SetRadio --selftest     # fetch mixes, cache ~1.5h, print queue
+SETRADIO_HOME=/tmp/sr .build/release/SetRadio --playtest     # muted: rollover, skip, ban, jump, steer
+SETRADIO_HOME=/tmp/sr .build/release/SetRadio --steer <id>   # steer toward one video
+```
 
 ## Limits
 

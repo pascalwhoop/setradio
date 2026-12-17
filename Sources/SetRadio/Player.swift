@@ -40,6 +40,8 @@ final class Player {
 
     func toggle() { isPlaying || waitingToPlay ? pause() : play() }
 
+    func setMuted(_ m: Bool) { player.isMuted = m }
+
     func play() {
         if player.currentItem == nil && !load(autoplay: true) {
             waitingToPlay = true
@@ -59,7 +61,9 @@ final class Player {
     }
 
     func jump(_ secs: Double) {
-        let target = max(0, elapsed + secs)
+        var target = max(0, elapsed + secs)
+        // Past the end: land 2s before it and let the normal end-of-set rollover happen.
+        if let d = currentTrack?.duration, d > 0 { target = min(target, d - 2) }
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { [weak self] _ in
             DispatchQueue.main.async { self?.savePosition(); self?.changed() }
         }
@@ -151,10 +155,10 @@ final class Player {
                 return .success
             }
         }
-        on(c.playCommand) { [weak self] in self?.play() }
-        on(c.pauseCommand) { [weak self] in self?.pause() }
-        on(c.togglePlayPauseCommand) { [weak self] in self?.toggle() }
-        on(c.nextTrackCommand) { [weak self] in self?.skip() }
+        on(c.playCommand) { [weak self] in log("remote: play"); self?.play() }
+        on(c.pauseCommand) { [weak self] in log("remote: pause"); self?.pause() }
+        on(c.togglePlayPauseCommand) { [weak self] in log("remote: toggle"); self?.toggle() }
+        on(c.nextTrackCommand) { [weak self] in log("remote: skip"); self?.skip() }
         c.previousTrackCommand.isEnabled = false
         c.changePlaybackPositionCommand.isEnabled = true
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
