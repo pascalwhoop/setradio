@@ -221,9 +221,35 @@ final class Engine {
         kick()
     }
 
+    /// Report a set to YouTube's watch history after real listening (10 min) or a love.
+    /// Once per set, only with `markWatched` on and personal cookies configured. Skips and bans never count.
+    func noteListening(_ id: String, seconds: Double) {
+        if seconds >= 600 { markWatched(id) }
+    }
+
+    func markWatched(_ id: String) {
+        guard config.markWatched, let browser = config.cookiesFromBrowser, !browser.isEmpty else { return }
+        guard !(state.watchedMarked ?? []).contains(id), !state.banned.contains(id) else { return }
+        state.watchedMarked = (state.watchedMarked ?? []) + [id]
+        let exe = config.ytdlpPath, name = title(id)
+        Task {
+            let args = ["--no-update", "--no-warnings", "--skip-download", "--mark-watched",
+                        "--cookies-from-browser", browser, "https://www.youtube.com/watch?v=\(id)"]
+            do {
+                let (_, err, code) = try await YT.runProcess(exe, args)
+                if code == 0 { log("marked watched on YouTube: \(name)") }
+                else {
+                    log("mark watched failed (\(code)): \(err.suffix(200))")
+                    state.watchedMarked?.removeAll { $0 == id }
+                }
+            } catch { log("mark watched failed: \(error)"); state.watchedMarked?.removeAll { $0 == id } }
+        }
+    }
+
     func love(_ id: String) {
         guard !state.loved.contains(id) else { return }
         state.loved.append(id)
+        markWatched(id)
         log("loved \(title(id))")
         save()
         steer(id)

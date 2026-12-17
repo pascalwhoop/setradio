@@ -37,6 +37,9 @@ struct Config: Codable {
     var minQuality: Double = 2
     /// Channels whose sets always count as real (added to the built-in list of series like Cercle).
     var trustedChannels: [String] = []
+    /// Tell YouTube you watched sets you listened to (adds them to your watch history, so they
+    /// shape your recommendations). Needs cookiesFromBrowser. Off by default: it writes to your account.
+    var markWatched: Bool = false
     /// Channels never to play from. Banning two sets from one channel blocks it too.
     var blockedChannels: [String] = []
     /// Bumped when defaults change in a way existing config files should pick up.
@@ -85,6 +88,7 @@ struct Config: Codable {
         minQuality = try c.decodeIfPresent(Double.self, forKey: .minQuality) ?? d.minQuality
         trustedChannels = try c.decodeIfPresent([String].self, forKey: .trustedChannels) ?? d.trustedChannels
         blockedChannels = try c.decodeIfPresent([String].self, forKey: .blockedChannels) ?? d.blockedChannels
+        markWatched = try c.decodeIfPresent(Bool.self, forKey: .markWatched) ?? d.markWatched
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
     }
 }
@@ -113,6 +117,8 @@ struct State: Codable {
     /// How many sets you banned per channel (lowercased). Two bans block the channel.
     /// Optional so older state.json files still decode.
     var bannedChannels: [String: Int]? = nil
+    /// Sets already reported to YouTube as watched (once each).
+    var watchedMarked: [String]? = nil
 }
 
 enum Paths {

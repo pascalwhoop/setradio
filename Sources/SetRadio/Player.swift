@@ -137,6 +137,7 @@ final class Player {
     func savePosition() {
         guard engine.state.current != nil, player.currentItem != nil else { return }
         engine.state.position = elapsed
+        if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
         engine.save()
         updateNowPlaying()
     }
