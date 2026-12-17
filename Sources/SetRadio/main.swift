@@ -1,8 +1,23 @@
 import AppKit
 
+let modeFlags: Set<String> = ["--daemon", "--muted", "--selftest", "--playtest", "--steer"]
+let argv = CommandLine.arguments
+
 // `setradio <command> ...` -> CLI client talking to the running app.
-if CommandLine.arguments.count > 1, CLI.isCommand(CommandLine.arguments[1]) {
-    CLI.run(Array(CommandLine.arguments.dropFirst()))
+if argv.count > 1, CLI.isCommand(argv[1]) {
+    CLI.run(Array(argv.dropFirst()))
+}
+// Anything else that isn't a mode flag or a macOS launch argument (-psn_..., -NS...) is a typo:
+// say so instead of silently starting another menu-bar instance.
+if argv.count > 1, !modeFlags.contains(argv[1]), !argv[1].hasPrefix("-") {
+    FileHandle.standardError.write("error: unknown command '\(argv[1])'. Run `setradio help`.\n".data(using: .utf8)!)
+    exit(1)
+}
+
+// One instance per data folder: if something already answers on the control socket, stop here.
+if CLI.serverIsRunning() {
+    FileHandle.standardError.write("SetRadio is already running for \(Paths.home.path)\n".data(using: .utf8)!)
+    exit(0)
 }
 
 MainActor.assumeIsolated {
@@ -97,6 +112,14 @@ MainActor.assumeIsolated {
             exit(fails == 0 ? 0 : 1)
         }
         RunLoop.main.run()
+    }
+
+    // One menu-bar app: another copy of the bundle (e.g. a second build) also counts.
+    let me = ProcessInfo.processInfo.processIdentifier
+    if NSRunningApplication.runningApplications(withBundleIdentifier: "com.pascalwhoop.setradio")
+        .contains(where: { $0.processIdentifier != me }) {
+        log("another SetRadio app is running; exiting")
+        exit(0)
     }
 
     let app = NSApplication.shared

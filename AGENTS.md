@@ -6,8 +6,12 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 
 ## Contract
 
-- `setradio <command> [args]` prints **one JSON document**: `{"ok": true, "result": ...}` or `{"ok": false, "error": "..."}`.
-- Exit code: `0` ok, `1` command error, `2` app not reachable. If the app is not running, the CLI starts it.
+- `setradio <command> [args]` prints **plain text** for people and agents. List lines show the 11-character video id,
+  duration, title and channel. Errors go to stderr as `error: ...`.
+- Add `--json` for scripts: `{"ok": true, "result": ...}` or `{"ok": false, "error": "..."}`.
+- Exit code: `0` ok, `1` command error, `2` app not reachable. If the app is not running, the CLI starts it
+  (only for the real data folder, never when `SETRADIO_HOME` is set).
+- Only one instance runs per data folder, and only one menu-bar app runs in total. Extra launches exit at once.
 - `setradio help` lists every command with its arguments (it is answered locally).
 - IDs are 11-character YouTube video IDs. Wherever an ID is accepted, a URL works too (watch, youtu.be, `?si=` share links).
 - **Quote URLs** in the shell (`"https://...?v=..."`), because zsh treats `?` as a wildcard.
@@ -35,20 +39,20 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 ## Recipes
 
 ```bash
-# What's playing, compactly
-setradio status | jq -r '.result.current | "\(.title) @ \(.position_s)s"'
+# What's playing
+setradio status
 
 # Queue the top 3 search hits next, best first
-setradio search "ben böhmer live set" | jq -r '.result[:3][].id' | tail -r | xargs -n1 setradio next
+setradio search "ben böhmer live set" --json | jq -r '.result[:3][].id' | tail -r | xargs -n1 setradio next
 
 # Ban everything queued from one channel
-setradio queue 100 | jq -r '.result[] | select(.channel=="Some Channel") | .id' | xargs -n1 setradio ban
+setradio queue 100 --json | jq -r '.result[] | select(.channel=="Some Channel") | .id' | xargs -n1 setradio ban
 
 # Steer the whole station toward a playlist someone shared
 setradio seed "https://youtube.com/playlist?list=PL..."
 
 # Keep drift out: add a deny word
-setradio config denyWords "$(setradio config denyWords | jq -c '.result.denyWords + ["calvin harris"]')"
+setradio config denyWords "$(setradio config denyWords --json | jq -c '.result.denyWords + ["calvin harris"]')"
 ```
 
 ## How picking works (for reasoning about results)

@@ -16,6 +16,8 @@ if [[ "${1:-}" == "--install" ]]; then
   rm -rf ~/Applications/SetRadio.app
   cp -R "$APP" ~/Applications/
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/SetRadio.app
+  # Unregister the build copy so LaunchServices only knows the installed app.
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PWD/$APP" 2>/dev/null || true
   mkdir -p ~/.local/bin
   ln -sf ~/Applications/SetRadio.app/Contents/MacOS/SetRadio ~/.local/bin/setradio
   echo "installed ~/Applications/SetRadio.app and ~/.local/bin/setradio"

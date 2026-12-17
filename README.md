@@ -38,7 +38,7 @@ It downloads the highest-scored set as m4a (AAC 128k) one at a time, until 20 h 
 
 ## Agents (Claude Code, Codex, …)
 
-The `setradio` CLI (installed to `~/.local/bin`) controls the running app and prints JSON. Examples:
+The `setradio` CLI (installed to `~/.local/bin`) controls the running app. It prints plain text, or JSON with `--json`. Examples:
 `setradio status`, `setradio next "<url>"`, `setradio search "ben böhmer live set"`, `setradio ban`.
 See [AGENTS.md](AGENTS.md) for the contract and recipes. [skills/setradio/SKILL.md](skills/setradio/SKILL.md) is a ready-made Claude Code skill.
 

@@ -5,7 +5,7 @@ description: Control and curate SetRadio, the menu-bar DJ-set radio (deep/tech h
 
 # SetRadio
 
-Use the `setradio` CLI. It prints JSON (`{"ok":..., "result"|"error":...}`) and starts the app if needed.
+Use the `setradio` CLI. It prints readable text (add `--json` when piping into jq) and starts the app if needed.
 Run `setradio help` for the full command list. Full guide: `~/Code/orgs/pascalwhoop/setradio/AGENTS.md`.
 
 - Now playing: `setradio status`

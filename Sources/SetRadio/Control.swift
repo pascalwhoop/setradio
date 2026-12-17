@@ -322,19 +322,28 @@ private func writeAll(_ fd: Int32, _ data: Data) {
 enum CLI {
     static func isCommand(_ s: String) -> Bool { commandSpecs.contains { $0.name == s } || s == "--help" || s == "-h" }
 
-    /// Sends the command to the running app (launching it if needed), prints JSON, exits.
-    static func run(_ argv: [String]) -> Never {
+    /// Sends the command to the running app (launching it if needed), prints the result, exits.
+    /// Plain text by default; `--json` anywhere in the arguments prints the raw JSON reply.
+    static func run(_ argvIn: [String]) -> Never {
+        let json = argvIn.contains("--json")
+        let argv = argvIn.filter { $0 != "--json" }
         var cmd = argv[0]
         if cmd == "--help" || cmd == "-h" { cmd = "help" }
-        if cmd == "help" { // answer locally: no need to start the app
+        if cmd == "help" { // answered locally: no need to start the app
             let list = commandSpecs.map { ["cmd": $0.name, "args": $0.args, "help": $0.help] }
-            let out = try! JSONSerialization.data(withJSONObject: ["ok": true, "result": list], options: [.prettyPrinted, .sortedKeys])
-            FileHandle.standardOutput.write(out + Data([10]))
+            if json {
+                let out = try! JSONSerialization.data(withJSONObject: ["ok": true, "result": list], options: [.prettyPrinted, .sortedKeys])
+                FileHandle.standardOutput.write(out + Data([10]))
+            } else {
+                print(helpText())
+            }
             exit(0)
         }
         let req = try! JSONSerialization.data(withJSONObject: ["cmd": cmd, "args": Array(argv.dropFirst())])
         var reply = send(req)
-        if reply == nil, cmd != "quit" {
+        // Only auto-start the real app; never for a custom SETRADIO_HOME (tests, daemons).
+        let customHome = ProcessInfo.processInfo.environment["SETRADIO_HOME"] != nil
+        if reply == nil, cmd != "quit", !customHome {
             // App not running: start it (menu-bar app) and retry for a few seconds.
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -346,12 +355,47 @@ enum CLI {
             }
         }
         guard let reply else {
-            FileHandle.standardError.write("{\"ok\": false, \"error\": \"SetRadio app is not running and could not be started\"}\n".data(using: .utf8)!)
+            FileHandle.standardError.write(json
+                ? "{\"ok\": false, \"error\": \"SetRadio app is not running and could not be started\"}\n".data(using: .utf8)!
+                : "error: SetRadio app is not running and could not be started\n".data(using: .utf8)!)
             exit(2)
         }
-        FileHandle.standardOutput.write(reply)
-        let ok = ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any])?["ok"] as? Bool ?? false
+        let obj = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any]
+        let ok = obj?["ok"] as? Bool ?? false
+        if json {
+            FileHandle.standardOutput.write(reply)
+        } else if !ok {
+            FileHandle.standardError.write("error: \(obj?["error"] ?? "unreadable reply")\n".data(using: .utf8)!)
+        } else {
+            let text = Render.text(cmd, obj?["result"])
+            if !text.isEmpty { print(text) }
+        }
         exit(ok ? 0 : 1)
+    }
+
+    static func helpText() -> String {
+        let w = commandSpecs.map { ($0.name + " " + $0.args).count }.max() ?? 20
+        var lines = ["setradio: control the SetRadio menu-bar player", "",
+                     "usage: setradio <command> [args] [--json]", ""]
+        for c in commandSpecs {
+            let sig = (c.name + " " + c.args).trimmingCharacters(in: .whitespaces)
+            lines.append("  " + sig.padding(toLength: w + 2, withPad: " ", startingAt: 0) + c.help)
+        }
+        lines += ["", "IDs or YouTube URLs are accepted wherever an id is expected. Quote URLs.",
+                  "List lines contain the 11-character video id; pass it to next/ban/move/remove.",
+                  "--json prints {\"ok\": ..., \"result\"|\"error\": ...} for scripts."]
+        return lines.joined(separator: "\n")
+    }
+
+    /// True if some instance (app or daemon) already serves this data dir's control socket.
+    static func serverIsRunning() -> Bool {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var addr = unixAddress(ControlPaths.socket)
+        return withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        } == 0
     }
 
     private static func send(_ req: Data) -> Data? {
@@ -375,4 +419,120 @@ enum CLI {
         }
         return out.isEmpty ? nil : out
     }
+}
+
+// MARK: - plain-text rendering
+
+enum Render {
+    static func dur(_ v: Any?) -> String { fmtDuration(Double("\(v ?? 0)") ?? 0) }
+
+    /// One line per set: "<id>  <duration>  <title> · <channel>" (+ extra columns).
+    static func line(_ t: [String: Any], prefix: String = "", suffix: String = "") -> String {
+        let id = t["id"] as? String ?? "?"
+        let title = t["title"] as? String ?? "(unknown title)"
+        let ch = (t["channel"] as? String).map { " · \($0)" } ?? ""
+        let d = dur(t["duration_s"]).leftPad(7)
+        return "\(prefix)\(id)  \(d)  \(title)\(ch)\(suffix)"
+    }
+
+    static func list(_ v: Any?, empty: String, prefix: (Int, [String: Any]) -> String = { _, _ in "" },
+                     suffix: ([String: Any]) -> String = { _ in "" }) -> String {
+        guard let arr = v as? [[String: Any]], !arr.isEmpty else { return empty }
+        return arr.enumerated().map { i, t in line(t, prefix: prefix(i, t), suffix: suffix(t)) }.joined(separator: "\n")
+    }
+
+    static func status(_ r: [String: Any]) -> String {
+        var out: [String] = []
+        let playing = r["playing"] as? Bool ?? false
+        let waiting = r["waiting_for_download"] as? Bool ?? false
+        let state = waiting ? "Waiting for download" : playing ? "Playing" : "Paused"
+        if let c = r["current"] as? [String: Any] {
+            let ch = (c["channel"] as? String).map { " · \($0)" } ?? ""
+            out.append("\(state): \(c["title"] as? String ?? "?")\(ch)")
+            let loved = (c["loved"] as? Bool ?? false) ? "  ♥ loved" : ""
+            out.append("  \(dur(c["position_s"])) / \(dur(c["duration_s"]))  \(c["id"] as? String ?? "")\(loved)")
+        } else {
+            out.append("\(state): nothing loaded")
+        }
+        let hours = r["cached_hours"].map { "\($0)" } ?? "?"
+        out.append("  \(hours)h cached · \(r["queue_count"] ?? 0) sets queued · \(r["activity"] ?? "")")
+        return out.joined(separator: "\n")
+    }
+
+    static func value(_ v: Any) -> String {
+        if let s = v as? String { return s }
+        if v is NSNull { return "(not set)" }
+        if let d = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed, .withoutEscapingSlashes]) {
+            return String(decoding: d, as: UTF8.self)
+        }
+        return "\(v)"
+    }
+
+    static func text(_ cmd: String, _ result: Any?) -> String {
+        switch cmd {
+        case "status", "play", "pause", "toggle", "skip", "seek", "jump", "refill":
+            return (result as? [String: Any]).map(status) ?? ""
+        case "queue":
+            return list(result, empty: "Queue is empty.", prefix: { i, _ in "\(String(i).leftPad(2))  " })
+        case "candidates":
+            return list(result, empty: "No candidates yet.", prefix: { _, t in String(format: "%6.2f  ", (t["score"] as? Double) ?? 0) })
+        case "search":
+            return list(result, empty: "No sets found.")
+        case "history":
+            return list(result, empty: "Nothing played yet.", suffix: { t in
+                var f: [String] = []
+                if t["finished"] as? Bool == true { f.append("finished") }
+                if t["loved"] as? Bool == true { f.append("♥") }
+                if t["banned"] as? Bool == true { f.append("banned") }
+                return f.isEmpty ? "" : "  [\(f.joined(separator: ", "))]"
+            })
+        case "seeds":
+            guard let r = result as? [String: Any] else { return "" }
+            var out: [String] = []
+            for (key, label) in [("loved", "Loved (weight 3)"), ("finished_recent", "Finished recently (weight 2)"),
+                                 ("playlist_sets", "From your playlists (weight 1)"), ("config_seeds", "Config seeds (weight 1)")] {
+                let arr = r[key] as? [[String: Any]] ?? []
+                out.append("\(label): \(arr.count)")
+                out += arr.map { line($0, prefix: "  ") }
+            }
+            let pls = r["playlists"] as? [String] ?? []
+            out.append("Playlists: \(pls.count)")
+            out += pls.map { "  \($0)" }
+            return out.joined(separator: "\n")
+        case "move":
+            return "Queue now starts with:\n" + list(result, empty: "(empty)", prefix: { i, _ in "\(String(i).leftPad(2))  " })
+        case "log":
+            return (result as? [String])?.joined(separator: "\n") ?? ""
+        case "config":
+            guard let r = result as? [String: Any] else { return "" }
+            return r.keys.sorted().map { "\($0) = \(value(r[$0]!))" }.joined(separator: "\n")
+        case "next", "playnow":
+            guard let r = result as? [String: Any] else { return "" }
+            let set = (r["set"] as? [String: Any]).map { "\n" + line($0, prefix: "  ") } ?? ""
+            return (cmd == "playnow" ? "Playing now." : (r["message"] as? String ?? "Queued.")).components(separatedBy: ":").first! + set
+        case "seed":
+            guard let r = result as? [String: Any] else { return "" }
+            if let m = r["message"] as? String { return m + ". Its sets steer the next refills." }
+            let q = r["queued_next"] as? [[String: Any]] ?? []
+            return q.isEmpty ? "Seed added. No new sets found right now; it will steer later refills."
+                             : "Seed added. Queued next:\n" + q.map { line($0, prefix: "  ") }.joined(separator: "\n")
+        case "love":
+            let t = (result as? [String: Any])?["loved"] as? [String: Any] ?? [:]
+            return "♥ Loved. Its best match will play next.\n" + line(t, prefix: "  ")
+        case "ban":
+            let t = (result as? [String: Any])?["banned"] as? [String: Any] ?? [:]
+            return "Banned. It won't play or steer again.\n" + line(t, prefix: "  ")
+        case "unban", "unlove", "remove":
+            let r = result as? [String: Any] ?? [:]
+            return r.map { "\($0.key.capitalized): \(value($0.value))" }.joined(separator: "\n")
+        case "quit":
+            return "SetRadio quit (state saved)."
+        default:
+            return result.map(value) ?? ""
+        }
+    }
+}
+
+private extension String {
+    func leftPad(_ n: Int) -> String { count >= n ? self : String(repeating: " ", count: n - count) + self }
 }
