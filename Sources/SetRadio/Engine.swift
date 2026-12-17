@@ -18,6 +18,8 @@ final class Engine {
     /// After a 403 (YouTube throttling), pause downloads until this time.
     private var downloadPausedUntil: Date?
     private var failures: [String: Int] = [:]
+    /// Artists already searched for sets, so the fallback doesn't repeat itself.
+    private var searchedArtists: [String: Date] = [:]
 
     init() {
         try? FileManager.default.createDirectory(at: Paths.cache, withIntermediateDirectories: true)
@@ -41,6 +43,61 @@ final class Engine {
     }
 
     func setConfigForTesting(_ c: Config) { config = c }
+
+    /// Apply a new config immediately (used by the CLI) and persist it.
+    func updateConfig(_ c: Config) {
+        config = c
+        saveConfig()
+        kick()
+    }
+
+    // MARK: curation (CLI / agents)
+
+    /// Ban a set that isn't playing: drop it from the queue and pool, delete its file.
+    func ban(_ id: String) {
+        state.banned.insert(id)
+        state.queue.removeAll { $0 == id }
+        state.pool[id] = nil
+        state.loved.removeAll { $0 == id }
+        state.finished.removeAll { $0 == id }
+        try? FileManager.default.removeItem(at: Paths.audio(id))
+        log("banned \(title(id))")
+        save(); onChange?(); kick()
+    }
+
+    func unban(_ id: String) { state.banned.remove(id); save() }
+
+    func unlove(_ id: String) { state.loved.removeAll { $0 == id }; save() }
+
+    /// Drop from the queue without banning (it may come back later).
+    @discardableResult
+    func remove(_ id: String) -> Bool {
+        guard state.queue.contains(id) else { return false }
+        state.queue.removeAll { $0 == id }
+        try? FileManager.default.removeItem(at: Paths.audio(id))
+        save(); onChange?(); kick()
+        return true
+    }
+
+    @discardableResult
+    func move(_ id: String, to index: Int) -> Bool {
+        guard let i = state.queue.firstIndex(of: id) else { return false }
+        state.queue.remove(at: i)
+        state.queue.insert(id, at: max(0, min(index, state.queue.count)))
+        save(); onChange?()
+        return true
+    }
+
+    /// YouTube search, filtered to sets (length + deny words, banned removed). Does not queue anything.
+    func searchSets(_ query: String, limit: Int = 15) async throws -> [Track] {
+        let results = try await yt.list("ytsearch\(min(50, limit * 2)):\(query)", limit: min(50, limit * 2))
+        let ex = state.banned
+        let sets = results.filter { acceptable($0) && !ex.contains($0.id) }.prefix(limit)
+        for t in sets { state.tracks[t.id] = t }
+        return Array(sets)
+    }
+
+    func score(_ id: String) -> Double? { state.pool[id] }
 
     func saveConfig() {
         if let d = try? JSONEncoder.pretty.encode(config) { try? d.write(to: Paths.config, options: .atomic) }
@@ -71,7 +128,7 @@ final class Engine {
             let keep = state.pool.sorted { $0.value > $1.value }.prefix(400)
             state.pool = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
-        var keep = Set(state.queue + state.loved + state.finished + state.pool.keys + state.history.suffix(200))
+        var keep = Set(state.queue + state.loved + state.finished + state.playlistSeeds + state.pool.keys + state.history.suffix(200))
         if let c = state.current { keep.insert(c) }
         keep.formUnion(inFlight)
         state.tracks = state.tracks.filter { keep.contains($0.key) }
@@ -185,7 +242,9 @@ final class Engine {
         Task { await steerNow(seed, count: count) }
     }
 
-    func steerNow(_ seed: String, count: Int, attempt: Int = 1) async {
+    @discardableResult
+    func steerNow(_ seed: String, count: Int, attempt: Int = 1) async -> [Track] {
+        var promoted: [Track] = []
         do {
             setActivity("Steering toward \(title(seed).prefix(30))…")
             let items = try await yt.mix(for: seed)
@@ -203,15 +262,21 @@ final class Engine {
             // YouTube serves a different mix per request; some are all short tracks. Try once more.
             if picks.isEmpty && attempt < 2 {
                 try? await Task.sleep(for: .seconds(2))
-                await steerNow(seed, count: count, attempt: attempt + 1)
-                return
+                return await steerNow(seed, count: count, attempt: attempt + 1)
+            }
+            if picks.isEmpty {
+                // Mix is all single tracks: find sets by the artists in it instead.
+                let found = await setsByArtists(in: items, weight: 3)
+                let ex2 = excluded()
+                picks = Array(found.filter { !ex2.contains($0.id) }.prefix(count))
+                log("steer \(title(seed)) via artists: promoting \(picks.map { $0.title.prefix(40) })")
             }
             for t in picks {
                 state.pool[t.id] = nil
                 inFlight.insert(t.id)
                 do {
                     _ = try await yt.downloadAudio(t.id)
-                    if !state.banned.contains(t.id) { insertAfterPicks(t.id) }
+                    if !state.banned.contains(t.id) { insertAfterPicks(t.id); promoted.append(t) }
                 } catch {
                     log("steer download failed \(t.id): \(error)")
                 }
@@ -222,6 +287,57 @@ final class Engine {
             log("steer failed for \(seed): \(error)")
         }
         setActivity("Idle")
+        return promoted
+    }
+
+    /// Mixes of melodic sets often contain only single tracks. Take the most frequent artists
+    /// in those tracks and search YouTube for their live/DJ sets. Adds results to the pool.
+    func setsByArtists(in items: [Track], weight: Double, maxArtists: Int = 3) async -> [Track] {
+        var counts: [String: Int] = [:]
+        var display: [String: String] = [:]
+        for t in items {
+            var names: [String] = []
+            if let ch = t.channel, ch.hasSuffix(" - Topic") { names.append(String(ch.dropLast(8))) }
+            if let r = t.title.range(of: " - ") { names.append(String(t.title[..<r.lowerBound])) }
+            for raw in names {
+                // "Ben Böhmer & Nils Hoffmann feat. X" -> "Ben Böhmer"
+                var a = raw
+                for sep in [" & ", ", ", " x ", " X ", " feat", " ft.", " vs", " b2b ", " (", " ["] {
+                    if let r = a.range(of: sep) { a = String(a[..<r.lowerBound]) }
+                }
+                a = a.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard a.count >= 2, a.count <= 40 else { continue }
+                let key = a.lowercased()
+                counts[key, default: 0] += 1
+                display[key] = a
+            }
+        }
+        let now = Date()
+        let artists = counts
+            .filter { searchedArtists[$0.key].map { now.timeIntervalSince($0) > 24 * 3600 } ?? true }
+            .sorted { $0.value > $1.value }
+            .prefix(maxArtists)
+            .compactMap { display[$0.key] }
+        var found: [Track] = []
+        for a in artists {
+            searchedArtists[a.lowercased()] = now
+            setActivity("Looking for \(a) sets…")
+            do {
+                let results = try await yt.list("ytsearch10:\(a) live set", limit: 10)
+                // Keep sets that actually feature the artist in the title.
+                let hits = results.filter { acceptable($0) && $0.title.lowercased().contains(a.lowercased()) }
+                for (i, t) in hits.enumerated() {
+                    state.tracks[t.id] = t
+                    state.pool[t.id, default: 0] += weight * (1 + 1 / (1 + Double(i) / 5))
+                    found.append(t)
+                }
+                log("artist \(a): \(hits.count) sets")
+            } catch {
+                log("artist search failed \(a): \(error)")
+            }
+        }
+        save()
+        return found
     }
 
     /// Insert after any loved sets at the head of the queue (your explicit "play next" picks).
@@ -381,6 +497,7 @@ final class Engine {
                     added += 1
                 }
                 log("mix of \(title(seed)): \(items.count) items, \(added) sets accepted")
+                if added == 0 { _ = await setsByArtists(in: items, weight: weight) }
             } catch {
                 log("mix fetch failed for \(seed): \(error)")
                 lastFetchFailure = Date()

@@ -16,5 +16,7 @@ if [[ "${1:-}" == "--install" ]]; then
   rm -rf ~/Applications/SetRadio.app
   cp -R "$APP" ~/Applications/
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/SetRadio.app
-  echo "installed ~/Applications/SetRadio.app"
+  mkdir -p ~/.local/bin
+  ln -sf ~/Applications/SetRadio.app/Contents/MacOS/SetRadio ~/.local/bin/setradio
+  echo "installed ~/Applications/SetRadio.app and ~/.local/bin/setradio"
 fi

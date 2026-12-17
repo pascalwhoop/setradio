@@ -1,0 +1,20 @@
+---
+name: setradio
+description: Control and curate SetRadio, the menu-bar DJ-set radio (deep/tech house from YouTube). Use when the user asks what's playing, to skip/ban/love a set, queue a YouTube link or set, steer the station toward an artist or playlist, search for sets, or change SetRadio settings.
+---
+
+# SetRadio
+
+Use the `setradio` CLI. It prints JSON (`{"ok":..., "result"|"error":...}`) and starts the app if needed.
+Run `setradio help` for the full command list. Full guide: `~/Code/orgs/pascalwhoop/setradio/AGENTS.md`.
+
+- Now playing: `setradio status`
+- Queue a set someone sent: `setradio next "<youtube url>"`. Play it right away: `setradio playnow "<url>"`
+- Steer toward a set or playlist: `setradio seed "<url>"`
+- Find sets: `setradio search "<artist> live set"`, then `setradio next <id>` for the ones that fit
+- Dislike the current set: `setradio ban`. Like it: `setradio love`
+- Curate: `setradio queue 20`, `setradio move <id> 0`, `setradio remove <id>`
+- Settings, applied live: `setradio config`, `setradio config <key> <json>`
+
+Always quote URLs. `next`, `playnow`, `seed` and `search` take up to a minute.
+Before changing taste-related settings (seeds, denyWords, banning many sets), say what you will change.

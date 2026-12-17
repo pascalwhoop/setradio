@@ -36,6 +36,12 @@ It keeps only sets that pass the length and word filters, and gives each a score
 Scores add up across seeds, so a set that many of your seeds recommend rises to the top.
 It downloads the highest-scored set as m4a (AAC 128k) one at a time, until 20 h are cached. Played sets are deleted.
 
+## Agents (Claude Code, Codex, …)
+
+The `setradio` CLI (installed to `~/.local/bin`) controls the running app and prints JSON. Examples:
+`setradio status`, `setradio next "<url>"`, `setradio search "ben böhmer live set"`, `setradio ban`.
+See [AGENTS.md](AGENTS.md) for the contract and recipes. [skills/setradio/SKILL.md](skills/setradio/SKILL.md) is a ready-made Claude Code skill.
+
 ## Raycast
 
 In Raycast → Settings → Extensions → Script Commands → Add Directories, add `raycast/`. Then assign hotkeys.

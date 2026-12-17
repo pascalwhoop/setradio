@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var flash: String?
+    private var control: Control?
+    private var server: ControlServer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -21,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engine.onChange = { [weak self] in self?.player.queueChanged(); self?.refreshIcon() }
         player.onChange = { [weak self] in self?.refreshIcon() }
         refreshIcon()
+        let control = Control(engine: engine, player: player)
+        self.control = control
+        server = ControlServer(path: ControlPaths.socket) { data in await control.handle(data) }
+        server?.start()
         engine.start()
         log("SetRadio started. \(engine.state.queue.count) sets cached (\(String(format: "%.1f", engine.cachedHours))h)")
     }
@@ -53,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        unlink(ControlPaths.socket)
         player.savePosition()
         engine.save()
     }
@@ -178,8 +185,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openSettings() {
         engine.saveConfig()
-        NSWorkspace.shared.open(Paths.config)
+        openInEditor(Paths.config)
         flash = "Settings apply on next launch"
+    }
+
+    /// Zed, then Cursor, then VS Code, then nvim in Ghostty; else the system default.
+    private func openInEditor(_ file: URL) {
+        let ws = NSWorkspace.shared
+        for id in ["dev.zed.Zed", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode"] {
+            if let app = ws.urlForApplication(withBundleIdentifier: id) {
+                ws.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                return
+            }
+        }
+        let nvim = ["/opt/homebrew/bin/nvim", "/usr/local/bin/nvim"].first { FileManager.default.isExecutableFile(atPath: $0) }
+        if let nvim, let term = ws.urlForApplication(withBundleIdentifier: "com.mitchellh.ghostty") {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.createsNewApplicationInstance = true
+            cfg.arguments = ["-e", nvim, file.path]
+            ws.openApplication(at: term, configuration: cfg)
+            return
+        }
+        ws.open(file)
     }
 
     @objc private func openFolder() { NSWorkspace.shared.activateFileViewerSelecting([Paths.log]) }

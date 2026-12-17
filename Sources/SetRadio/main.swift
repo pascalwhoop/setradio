@@ -1,6 +1,25 @@
 import AppKit
 
+// `setradio <command> ...` -> CLI client talking to the running app.
+if CommandLine.arguments.count > 1, CLI.isCommand(CommandLine.arguments[1]) {
+    CLI.run(Array(CommandLine.arguments.dropFirst()))
+}
+
 MainActor.assumeIsolated {
+    if CommandLine.arguments.contains("--daemon") {
+        // No menu-bar icon: engine + player + control socket. For tests and headless use.
+        let engine = Engine()
+        let player = Player(engine: engine)
+        if CommandLine.arguments.contains("--muted") { player.setMuted(true) }
+        engine.onChange = { player.queueChanged() }
+        let control = Control(engine: engine, player: player)
+        let server = ControlServer(path: ControlPaths.socket) { data in await control.handle(data) }
+        server.start()
+        engine.start()
+        log("SetRadio daemon started")
+        withExtendedLifetime(server) { RunLoop.main.run() }
+    }
+
     if CommandLine.arguments.contains("--selftest") {
         // Headless check: fetch mixes, cache ~1.5h, print the queue, exit.
         let engine = Engine()

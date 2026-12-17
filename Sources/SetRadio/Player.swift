@@ -69,6 +69,8 @@ final class Player {
         }
     }
 
+    func seek(to secs: Double) { jump(secs - elapsed) }
+
     /// Skip the current set. `ban` = never again and never seed from it.
     func skip(ban: Bool = false) { advance(finished: false, ban: ban) }
 
