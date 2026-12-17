@@ -1,0 +1,186 @@
+import AppKit
+import ServiceManagement
+
+/// Menu-bar UI: left-click = play/pause, right-click = menu.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let engine = Engine()
+    lazy var player = Player(engine: engine)
+    private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
+    private var flash: String?
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let b = statusItem.button {
+            b.target = self
+            b.action = #selector(clicked)
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        menu.delegate = self
+        engine.onChange = { [weak self] in self?.player.queueChanged(); self?.refreshIcon() }
+        player.onChange = { [weak self] in self?.refreshIcon() }
+        refreshIcon()
+        engine.start()
+        log("SetRadio started. \(engine.state.queue.count) sets cached (\(String(format: "%.1f", engine.cachedHours))h)")
+    }
+
+    /// setradio://toggle | play | pause | skip | ban | love | fwd | back  (for Raycast/Karabiner hotkeys)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for u in urls where u.scheme == "setradio" {
+            switch u.host ?? "" {
+            case "toggle": player.toggle()
+            case "play": player.play()
+            case "pause": player.pause()
+            case "skip": player.skip()
+            case "ban": player.skip(ban: true)
+            case "love": love()
+            case "fwd": player.jump(300)
+            case "back": player.jump(-300)
+            case "next":  // setradio://next?url=<youtube link>
+                if let link = query(u, "url") { Task { log("next: \(await engine.enqueueNext(fromText: link))") } }
+            case "seed":  // setradio://seed?url=<youtube video or playlist link>
+                if let link = query(u, "url") { log("seed: \(engine.addSeed(fromText: link) ?? "no YouTube link")") }
+            case "quit": NSApp.terminate(nil)
+            default: log("unknown command \(u)")
+            }
+            log("command \(u.host ?? "") -> playing=\(player.isPlaying) current=\(player.currentTrack?.title ?? "-") at \(fmtDuration(player.elapsed))")
+        }
+    }
+
+    private func query(_ u: URL, _ name: String) -> String? {
+        URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        player.savePosition()
+        engine.save()
+    }
+
+    @objc private func clicked() {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            player.toggle()
+        }
+    }
+
+    private func refreshIcon() {
+        guard let b = statusItem?.button else { return }
+        let name = player.waitingToPlay ? "arrow.down.circle" : player.isPlaying ? "waveform.circle.fill" : "waveform.circle"
+        b.image = NSImage(systemSymbolName: name, accessibilityDescription: "SetRadio")
+        b.toolTip = player.currentTrack.map { "\($0.title)\n\(statusLine())" } ?? statusLine()
+    }
+
+    private func statusLine() -> String {
+        let n = engine.state.queue.count
+        return String(format: "%.1fh cached · %d set%@ queued · %@", engine.cachedHours, n, n == 1 ? "" : "s", engine.activity)
+    }
+
+    // MARK: menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if let t = player.currentTrack {
+            menu.addItem(info(String(t.title.prefix(70))))
+            menu.addItem(info("\(fmtDuration(player.elapsed)) / \(fmtDuration(t.duration))\(t.channel.map { " · \($0)" } ?? "")"))
+        } else {
+            menu.addItem(info(player.waitingToPlay ? "Downloading the first set…" : "Nothing loaded yet"))
+        }
+        menu.addItem(.separator())
+        menu.addItem(item(player.isPlaying || player.waitingToPlay ? "Pause" : "Play", #selector(togglePlay), " "))
+        menu.addItem(item("Skip", #selector(skip), "n"))
+        menu.addItem(item("Not for me (skip, never again)", #selector(ban), "x"))
+        if let id = player.currentID {
+            let loved = engine.isLoved(id)
+            menu.addItem(item(loved ? "♥ Loved" : "♥ Love (more like this)", #selector(love), "l"))
+        }
+        menu.addItem(item("Jump +5 min", #selector(fwd), "]"))
+        menu.addItem(item("Jump −5 min", #selector(back), "["))
+        menu.addItem(item("Open on YouTube", #selector(openYouTube), "o"))
+        menu.addItem(.separator())
+
+        let next = NSMenuItem(title: "Up next", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for id in engine.state.queue.prefix(15) {
+            let t = engine.state.tracks[id]
+            let mi = item("\(t?.title.prefix(60) ?? Substring(id))  (\(fmtDuration(t?.duration ?? 0)))", #selector(playNow(_:)), "")
+            mi.representedObject = id
+            sub.addItem(mi)
+        }
+        if sub.items.isEmpty { sub.addItem(info("Nothing cached yet")) }
+        next.submenu = sub
+        menu.addItem(next)
+        menu.addItem(info(statusLine()))
+        if let f = flash { menu.addItem(info(f)); flash = nil }
+        menu.addItem(.separator())
+        menu.addItem(item("Play copied YouTube link next", #selector(playClipboardNext), "p"))
+        menu.addItem(item("Steer: seed from copied YouTube link", #selector(seedFromClipboard), "v"))
+        let login = item("Open at login", #selector(toggleLogin), "")
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+        menu.addItem(item("Edit settings…", #selector(openSettings), ","))
+        menu.addItem(item("Show cache & log in Finder", #selector(openFolder), ""))
+        menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
+    }
+
+    private func info(_ s: String) -> NSMenuItem {
+        let mi = NSMenuItem(title: s, action: nil, keyEquivalent: "")
+        mi.isEnabled = false
+        return mi
+    }
+
+    private func item(_ title: String, _ sel: Selector, _ key: String) -> NSMenuItem {
+        let mi = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+        mi.target = self
+        return mi
+    }
+
+    @objc private func togglePlay() { player.toggle() }
+    @objc private func skip() { player.skip() }
+    @objc private func ban() { player.skip(ban: true) }
+    @objc private func love() { if let id = player.currentID { engine.love(id) } }
+    @objc private func fwd() { player.jump(300) }
+    @objc private func back() { player.jump(-300) }
+    @objc private func playNow(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { player.playNow(id) } }
+    @objc private func openYouTube() {
+        guard let t = player.currentTrack else { return }
+        var c = URLComponents(url: t.url, resolvingAgainstBaseURL: false)!
+        c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name: "t", value: "\(Int(player.elapsed))s")]
+        player.pause()
+        NSWorkspace.shared.open(c.url!)
+    }
+
+    @objc private func seedFromClipboard() {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        flash = engine.addSeed(fromText: text) ?? "Clipboard has no YouTube link"
+        log("steer: \(flash!)")
+    }
+
+    @objc private func playClipboardNext() {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        Task { flash = await engine.enqueueNext(fromText: text); refreshIcon() }
+    }
+
+    @objc private func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+        } catch {
+            flash = "Login item failed: \(error.localizedDescription)"
+            log(flash!)
+        }
+    }
+
+    @objc private func openSettings() {
+        engine.saveConfig()
+        NSWorkspace.shared.open(Paths.config)
+        flash = "Settings apply on next launch"
+    }
+
+    @objc private func openFolder() { NSWorkspace.shared.activateFileViewerSelecting([Paths.log]) }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
