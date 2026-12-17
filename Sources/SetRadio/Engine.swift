@@ -61,7 +61,7 @@ final class Engine {
             let e = "\(error)"
             if e.contains("could not find") || e.contains("Operation not permitted") {
                 // os.walk hides permission errors, so a macOS privacy block looks like "not found".
-                recommendationMode = "anonymous (can't read \(browser)'s cookies: allow SetRadio in System Settings → Privacy & Security → Full Disk Access, then run `setradio config cookiesFromBrowser \(browser)` again)"
+                recommendationMode = "anonymous (can't read \(browser)'s cookies: macOS blocks it. Switch SetRadio on for that browser in System Settings → Privacy & Security, then run `setradio config cookiesFromBrowser \(browser)` again. If the switch turns itself off, see README \"Browser cookies and macOS privacy\")"
             } else if e.contains("no YouTube login") {
                 recommendationMode = "anonymous (not signed in to YouTube in \(browser)'s default profile)"
             } else {

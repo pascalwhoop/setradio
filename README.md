@@ -24,7 +24,7 @@ Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (m
 
 - `seeds`: video IDs or URLs that define your sound.
 - `seedPlaylists`: your YouTube playlist URLs (public or unlisted). Sets in these are used to steer and are not replayed.
-- `cookiesFromBrowser`: `"brave"`, `"chrome"`, `"firefox"`, `"safari"`, `"edge"`, … Makes Up Next personal: SetRadio reads only your youtube.com cookies from that browser (with yt-dlp's cookie reader), keeps them in memory, refreshes them every 6 h, and sends them only with the Up Next request. Downloads and Mix listings stay signed out. macOS asks once to allow access to "<Browser> Safe Storage" (again after yt-dlp upgrades). Chromium browsers and Safari can also need Full Disk Access for SetRadio (System Settings → Privacy & Security). The app is ad-hoc signed, so a rebuild drops that grant unless a code-signing identity named "SetRadio Local" is in the keychain. `setradio status` shows whether recommendations are personal.
+- `cookiesFromBrowser`: `"brave"`, `"chrome"`, `"firefox"`, `"safari"`, `"edge"`, … Makes Up Next personal: SetRadio reads only your youtube.com cookies from that browser (with yt-dlp's cookie reader), keeps them in memory, refreshes them every 6 h, and sends them only with the Up Next request. Downloads and Mix listings stay signed out. macOS asks once to allow access to "<Browser> Safe Storage" (again after yt-dlp upgrades). macOS also asks you to allow SetRadio to read that browser's data: see "Browser cookies and macOS privacy" below. `setradio status` shows whether recommendations are personal.
 - `minCachedHours` / `maxCachedHours`: cache hysteresis (default 10 / 20 h ≈ 1.2 GB).
 - `minSetMinutes` / `maxSetMinutes`: length filter (default 40–240 min).
 - `denyWords`: whole words matched against title and channel; removes drift (EDM, hip hop, lofi, trance, off-genre artists, …).
@@ -103,3 +103,20 @@ SETRADIO_HOME=/tmp/sr .build/release/SetRadio --steer <id>   # steer toward one 
 
 - Listening here does not go into your YouTube watch history. YouTube's own algorithm does not learn from it. Your Love / Skip / finished signals stay local and steer only this app.
 - Downloading from YouTube is against YouTube's terms. This is a personal tool. Do not share the cache.
+
+## Browser cookies and macOS privacy
+
+macOS protects each app's data folder. To read a browser's cookies, SetRadio needs the per-app permission "access data from <Browser>" (not Full Disk Access).
+
+1. Set `setradio config cookiesFromBrowser brave`. The first read fails, and macOS posts a notification (no pop-up).
+2. Open System Settings → Privacy & Security and switch SetRadio on for that browser.
+3. Run `setradio config cookiesFromBrowser brave` again. Allow the "<Browser> Safe Storage" keychain prompt with "Always Allow".
+4. `setradio status` shows `recommendations: personal (brave)`.
+
+**If the switch turns itself off.** macOS pins the grant to the app's code signature. An ad-hoc signature is a hash of the binary, so it changes on every build. After a rebuild the stored grant no longer matches, and macOS switches it off on each read. Fix:
+
+1. Sign with a stable identity. `build.sh` uses a code-signing certificate named "SetRadio Local" if the login keychain has one. A self-signed certificate is enough.
+2. Delete the stale grant: `tccutil reset SystemPolicyAppDataDetailed com.pascalwhoop.setradio`
+3. Switch SetRadio on again in Privacy & Security.
+
+To see macOS's reason for a denial: `log show --last 2m --info --predicate 'process == "tccd"' | grep setradio`. Status `-67050` on a `cdhash` requirement means a stale grant.
