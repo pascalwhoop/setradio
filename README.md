@@ -5,6 +5,16 @@
 Menu-bar radio for long DJ sets (deep house / tech house). It uses YouTube's recommendations without the YouTube UI.
 It plays audio only and keeps 10–20 hours of sets downloaded ahead.
 
+There is no window. The menu-bar icon is play/pause, [Raycast](https://www.raycast.com) is the UI, and the `setradio` CLI is for scripts and agents.
+
+```bash
+brew install --cask pascalwhoop/tap/setradio
+open -a SetRadio
+setradio login chrome        # optional: personal recommendations from your browser's YouTube login
+```
+
+Docs: [wiki](https://github.com/pascalwhoop/setradio/wiki) (install, Raycast, steering, privacy, troubleshooting).
+
 ## Use
 
 - **Left-click** the menu-bar icon: play / pause. It resumes where you stopped, also after a restart.
@@ -104,17 +114,19 @@ SETRADIO_HOME=/tmp/sr .build/release/SetRadio --steer <id>   # steer toward one 
 
 ## Limits
 
-- Listening here does not go into your YouTube watch history. YouTube's own algorithm does not learn from it. Your Love / Skip / finished signals stay local and steer only this app.
+- By default, listening here does not go into your YouTube watch history. With `markWatched: true` (needs a browser login), a set counts as watched after 10 minutes or a love. Love / Skip / ban signals stay local and steer only this app.
 - Downloading from YouTube is against YouTube's terms. This is a personal tool. Do not share the cache.
 
 ## Browser cookies and macOS privacy
 
 macOS protects each app's data folder. To read a browser's cookies, SetRadio needs the per-app permission "access data from <Browser>" (not Full Disk Access).
 
-1. Set `setradio config cookiesFromBrowser brave`. The first read fails, and macOS posts a notification (no pop-up).
+1. Run `setradio login chrome` (or `brave`, `edge`, `firefox`, …; a profile: `chrome:"Profile 1"`). The first read fails, and macOS posts a notification (no pop-up).
 2. Open System Settings → Privacy & Security and switch SetRadio on for that browser.
-3. Run `setradio config cookiesFromBrowser brave` again. Allow the "<Browser> Safe Storage" keychain prompt with "Always Allow".
-4. `setradio status` shows `recommendations: personal (brave)`.
+3. Run `setradio login chrome` again. Allow the "<Browser> Safe Storage" keychain prompt with "Always Allow".
+4. It prints `signed in to YouTube with chrome`. `setradio login <browser> --check` tests without switching; `setradio logout` goes back to anonymous.
+
+Safari needs Full Disk Access instead.
 
 **If the switch turns itself off.** macOS pins the grant to the app's code signature. An ad-hoc signature is a hash of the binary, so it changes on every build. After a rebuild the stored grant no longer matches, and macOS switches it off on each read. Fix:
 
@@ -139,4 +151,6 @@ SetRadio downloads audio with yt-dlp. YouTube's terms restrict downloading, so u
 
 1. One-time: install a "Developer ID Application" certificate; run `xcrun notarytool store-credentials setradio-notary --apple-id <id> --team-id <TEAMID>`.
 2. `./release.sh 0.2.0` builds a universal app, signs it with the hardened runtime, notarizes, staples and zips it.
-3. `gh release create v0.2.0 dist/SetRadio-0.2.0.zip`, then update `version` and `sha256` in the tap's `Casks/setradio.rb` (template: `packaging/setradio.rb`).
+3. Or all in one: `scripts/publish.sh 0.2.0` runs `release.sh`, tags, creates the GitHub release, and bumps `version` and `sha256` in [pascalwhoop/homebrew-tap](https://github.com/pascalwhoop/homebrew-tap) (template: `packaging/homebrew-tap/`).
+
+The app icon comes from `swift scripts/make-icon.swift assets/icon.png`.

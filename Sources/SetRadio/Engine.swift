@@ -74,18 +74,45 @@ final class Engine {
             log("read YouTube cookies from \(browser): \(cookieHeader!.split(separator: ";").count) cookies")
         } catch {
             cookieHeader = nil
-            let e = "\(error)"
-            if e.contains("could not find") || e.contains("Operation not permitted") {
-                // os.walk hides permission errors, so a macOS privacy block looks like "not found".
-                recommendationMode = "anonymous (can't read \(browser)'s cookies: macOS blocks it. Switch SetRadio on for that browser in System Settings → Privacy & Security, then run `setradio config cookiesFromBrowser \(browser)` again. If the switch turns itself off, see README \"Browser cookies and macOS privacy\")"
-            } else if e.contains("no YouTube login") {
-                recommendationMode = "anonymous (not signed in to YouTube in \(browser)'s default profile)"
-            } else {
-                recommendationMode = "anonymous (\(browser) cookies failed: \(String(e.suffix(160))))"
-            }
+            recommendationMode = "anonymous (\(Engine.cookieHint(browser: browser, error: error)))"
             log("cookies from \(browser) failed: \(error)")
         }
         return cookieHeader
+    }
+
+    /// What went wrong reading a browser's cookies, and the fix, in the user's words.
+    static func cookieHint(browser: String, error: Error) -> String {
+        let e = "\(error)", name = browser.split(separator: ":").first.map(String.init) ?? browser
+        let app = ["brave": "Brave Browser", "chrome": "Google Chrome", "chromium": "Chromium", "edge": "Microsoft Edge",
+                   "firefox": "Firefox", "opera": "Opera", "safari": "Safari", "vivaldi": "Vivaldi"][name.lowercased()] ?? name
+        if e.contains("could not find") || e.contains("Operation not permitted") {
+            // os.walk hides permission errors, so a macOS privacy block looks like "not found".
+            if name.lowercased() == "safari" {
+                return "macOS blocks reading Safari's cookies. Give SetRadio Full Disk Access (System Settings → Privacy & Security → Full Disk Access), then run `setradio login safari` again"
+            }
+            return "macOS blocks reading \(app)'s data. Open System Settings → Privacy & Security, switch SetRadio on for \(app), then run `setradio login \(browser)` again. If the switch turns itself off: `tccutil reset SystemPolicyAppDataDetailed com.pascalwhoop.setradio` and switch it on once more"
+        }
+        if e.contains("no YouTube login") {
+            return "no YouTube login in \(browser). Sign in to youtube.com there, or name the profile: `setradio login \(name):\"Profile 1\"` (chrome://version shows the profile folder)"
+        }
+        if e.contains("Unsupported browser") || e.contains("unknown browser") {
+            return "\(name) isn't supported. Use brave, chrome, chromium, edge, firefox, opera, safari or vivaldi"
+        }
+        return "reading \(browser) cookies failed: \(String(e.suffix(160)))"
+    }
+
+    /// Read cookies from a browser and ask YouTube whether they are signed in. Changes nothing.
+    func checkLogin(_ browser: String) async -> (ok: Bool, cookies: Int, message: String) {
+        do {
+            let header = try await YT.browserCookieHeader(browser: browser, ytdlpPath: ytdlpExe)
+            let n = header.split(separator: ";").count
+            let probe = state.current ?? config.seeds.first ?? "K6XiDub2Wc4"
+            let signedIn = (try? await YT.upNext(for: probe, cookieHeader: header).signedIn) ?? false
+            return signedIn ? (true, n, "signed in to YouTube with \(browser) (\(n) cookies)")
+                            : (false, n, "found \(n) cookies in \(browser), but YouTube says signed out. Sign in to youtube.com in \(browser) and try again")
+        } catch {
+            return (false, 0, Engine.cookieHint(browser: browser, error: error))
+        }
     }
 
     // MARK: persistence

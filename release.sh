@@ -21,7 +21,8 @@ echo "signing as: $IDENTITY"
 # Multi-arch `swift build` needs full Xcode; one build per arch plus lipo works with the Command Line Tools.
 for a in arm64 x86_64; do swift build -c release --triple "$a-apple-macosx14.0" --scratch-path ".build-$a"; done
 APP=dist/SetRadio.app
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 lipo -create .build-arm64/arm64-apple-macosx/release/SetRadio .build-x86_64/x86_64-apple-macosx/release/SetRadio -output "$APP/Contents/MacOS/SetRadio"
 sed "s|<string>0.1.0</string>|<string>$VERSION</string>|" Info.plist > "$APP/Contents/Info.plist"
 lipo -archs "$APP/Contents/MacOS/SetRadio"

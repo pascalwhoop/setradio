@@ -35,7 +35,8 @@ struct YT {
             info = warning = debug
             def error(self, m, *a, **k): print(m, file=sys.stderr)
             def progress_bar(self): return None
-        jar = extract_cookies_from_browser(sys.argv[1], logger=Quiet())
+        name, _, profile = sys.argv[1].partition(':')
+        jar = extract_cookies_from_browser(name, profile or None, logger=Quiet())
         for c in jar:
             if (c.domain == 'youtube.com' or c.domain.endswith('.youtube.com')) and not c.is_expired():
                 print(c.name + '=' + c.value)

@@ -43,6 +43,8 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "move", args: "<id> <index>", help: "Reorder the queue (0 = next up)."),
     .init(name: "seek", args: "<seconds>", help: "Seek to an absolute position in the current set."),
     .init(name: "jump", args: "<±seconds>", help: "Seek relative to the current position."),
+    .init(name: "login", args: "[browser[:profile]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). --check tests without switching."),
+    .init(name: "logout", args: "", help: "Back to anonymous recommendations (stops reading browser cookies)."),
     .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string)."),
     .init(name: "refill", args: "", help: "Run the cache/refill loop now."),
     .init(name: "log", args: "[lines=50]", help: "Tail of the app log."),
@@ -243,6 +245,23 @@ final class Control {
             cmd == "seek" ? player.seek(to: x) : player.jump(x)
             try? await Task.sleep(for: .milliseconds(300))
             return status()
+        case "login":
+            let rest = a.filter { $0 != "--check" }
+            guard let browser = rest.first else {
+                return ["browser": (engine.config.cookiesFromBrowser as Any?) ?? NSNull(), "recommendations": engine.recommendationMode,
+                        "message": "Run `setradio login <browser>`: brave, chrome, chromium, edge, firefox, opera, safari, vivaldi. Add :\"Profile 1\" for another Chrome profile."]
+            }
+            let r = await engine.checkLogin(browser)
+            guard r.ok else { throw Failure(message: r.message) }
+            if !a.contains("--check") {
+                var c = engine.config; c.cookiesFromBrowser = browser
+                engine.updateConfig(c); engine.retryCookies()
+            }
+            return ["browser": browser, "cookies": r.cookies, "switched": !a.contains("--check"), "message": r.message]
+        case "logout":
+            var c = engine.config; c.cookiesFromBrowser = nil
+            engine.updateConfig(c); engine.retryCookies()
+            return ["message": "Recommendations are anonymous now. Nothing is read from your browser."]
         case "config":
             return try config(a)
         case "refill":
@@ -564,6 +583,11 @@ enum Render {
             return "Queue now starts with:\n" + list(result, empty: "(empty)", prefix: { i, _ in "\(String(i).leftPad(2))  " })
         case "log":
             return (result as? [String])?.joined(separator: "\n") ?? ""
+        case "login", "logout":
+            guard let r = result as? [String: Any] else { return "" }
+            if let rec = r["recommendations"] { return "Recommendations: \(rec)\n\(r["message"] ?? "")" }
+            let tail = (r["switched"] as? Bool) == true ? "\nRecommendations now come from your account." : ""
+            return "\(r["message"] ?? "")\(tail)"
         case "config":
             guard let r = result as? [String: Any] else { return "" }
             return r.keys.sorted().map { "\($0) = \(value(r[$0]!))" }.joined(separator: "\n")

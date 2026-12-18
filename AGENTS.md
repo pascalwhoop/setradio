@@ -37,6 +37,7 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 | `ban [id]` / `unban <id>` | never play or seed from it (default: the current set, which also skips) |
 | `remove <id>` / `move <id> <index>` | curate the queue (0 = next up) |
 | `search <query>` | YouTube search filtered to sets. Does not queue anything. |
+| `login [browser[:profile]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first) / back to anonymous |
 | `config [key [json]]` | read config, or set a key live (for example `config maxCachedHours 12`) |
 | `refill` / `log [n]` / `quit` | run the cache loop now / tail the log / save and quit |
 

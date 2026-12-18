@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 swift build -c release
 APP=dist/SetRadio.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp .build/release/SetRadio "$APP/Contents/MacOS/SetRadio"
 cp Info.plist "$APP/Contents/Info.plist"
 # macOS ties privacy grants (Full Disk Access for browser cookies) to the signature.
