@@ -121,3 +121,20 @@ macOS protects each app's data folder. To read a browser's cookies, SetRadio nee
 3. Switch SetRadio on again in Privacy & Security.
 
 To see macOS's reason for a denial: `log show --last 2m --info --predicate 'process == "tccd"' | grep setradio`. Status `-67050` on a `cdhash` requirement means a stale grant.
+
+## Install
+
+```bash
+brew install --cask pascalwhoop/tap/setradio   # app + yt-dlp, ffmpeg, deno
+open -a SetRadio
+```
+
+Or from source: `./build.sh --install` (needs Swift 5.10+ and the same three tools).
+
+SetRadio downloads audio with yt-dlp. YouTube's terms restrict downloading, so use it for your own listening, at your own risk. Reading browser cookies (`cookiesFromBrowser`) and `markWatched` use your Google account and are off by default.
+
+## Releasing (maintainer)
+
+1. One-time: install a "Developer ID Application" certificate; run `xcrun notarytool store-credentials setradio-notary --apple-id <id> --team-id <TEAMID>`.
+2. `./release.sh 0.2.0` builds a universal app, signs it with the hardened runtime, notarizes, staples and zips it.
+3. `gh release create v0.2.0 dist/SetRadio-0.2.0.zip`, then update `version` and `sha256` in the tap's `Casks/setradio.rb` (template: `packaging/setradio.rb`).

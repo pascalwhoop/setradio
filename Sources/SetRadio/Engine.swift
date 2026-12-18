@@ -30,7 +30,23 @@ final class Engine {
         cleanupCache()
     }
 
-    var yt: YT { YT(exe: config.ytdlpPath) }
+    var yt: YT { YT(exe: ytdlpExe) }
+    /// The configured yt-dlp, or the first one found in the usual Homebrew/user locations.
+    var ytdlpExe: String { Engine.findTool("yt-dlp", preferred: config.ytdlpPath) ?? config.ytdlpPath }
+
+    static func findTool(_ name: String, preferred: String? = nil) -> String? {
+        let fm = FileManager.default
+        var paths = [preferred].compactMap { $0 }
+        for d in ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", "/usr/bin"] { paths.append(d + "/" + name) }
+        return paths.first { fm.isExecutableFile(atPath: $0) }
+    }
+
+    /// What is missing for downloads to work, with the fix; nil when all is there.
+    func dependencyProblem() -> String? {
+        let missing = [("yt-dlp", ytdlpExe), ("ffmpeg", ""), ("deno", "")]
+            .filter { Engine.findTool($0.0, preferred: $0.1.isEmpty ? nil : $0.1) == nil }.map(\.0)
+        return missing.isEmpty ? nil : "missing \(missing.joined(separator: ", ")). Run: brew install \(missing.joined(separator: " "))"
+    }
 
     // MARK: personal recommendations (browser cookies, Up Next only)
 
@@ -53,7 +69,7 @@ final class Engine {
         cookieBrowser = browser
         cookieFetchedAt = Date()
         do {
-            cookieHeader = try await YT.browserCookieHeader(browser: browser, ytdlpPath: config.ytdlpPath)
+            cookieHeader = try await YT.browserCookieHeader(browser: browser, ytdlpPath: ytdlpExe)
             recommendationMode = "personal (\(browser))"
             log("read YouTube cookies from \(browser): \(cookieHeader!.split(separator: ";").count) cookies")
         } catch {
@@ -235,7 +251,7 @@ final class Engine {
         guard config.markWatched, let browser = config.cookiesFromBrowser, !browser.isEmpty else { return }
         guard !(state.watchedMarked ?? []).contains(id), !state.banned.contains(id) else { return }
         state.watchedMarked = (state.watchedMarked ?? []) + [id]
-        let exe = config.ytdlpPath, name = title(id)
+        let exe = ytdlpExe, name = title(id)
         Task {
             let args = ["--no-update", "--no-warnings", "--skip-download", "--mark-watched",
                         "--cookies-from-browser", browser, "https://www.youtube.com/watch?v=\(id)"]
@@ -455,6 +471,10 @@ final class Engine {
         busy = true
         defer { busy = false; setActivity(cachedHours >= config.minCachedHours ? "Idle" : activity) }
 
+        if let problem = dependencyProblem() {
+            setActivity("Setup needed: \(problem)")
+            return
+        }
         await refreshPlaylistsIfNeeded()
 
         if !filling && cachedHours < config.minCachedHours { filling = true }

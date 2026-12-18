@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Builds a universal, Developer-ID-signed, notarized SetRadio.app and zips it for GitHub Releases.
+#
+# One-time setup (yours, not scripted):
+#   1. Install a "Developer ID Application" certificate in your login keychain
+#      (Xcode → Settings → Accounts → Manage Certificates, or developer.apple.com).
+#   2. Store notarization credentials once (prompts for an app-specific password):
+#        xcrun notarytool store-credentials setradio-notary --apple-id <you> --team-id <TEAMID>
+#
+# Usage: ./release.sh <version>      e.g. ./release.sh 0.2.0
+# Env:   SIGN_IDENTITY  override the certificate name (default: first "Developer ID Application")
+#        NOTARY_PROFILE keychain profile name (default: setradio-notary)
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION="${1:?usage: ./release.sh <version>}"
+PROFILE="${NOTARY_PROFILE:-setradio-notary}"
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)}"
+[[ -n "$IDENTITY" ]] || { echo "no 'Developer ID Application' certificate in the keychain" >&2; exit 1; }
+echo "signing as: $IDENTITY"
+
+# Multi-arch `swift build` needs full Xcode; one build per arch plus lipo works with the Command Line Tools.
+for a in arm64 x86_64; do swift build -c release --triple "$a-apple-macosx14.0" --scratch-path ".build-$a"; done
+APP=dist/SetRadio.app
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
+lipo -create .build-arm64/arm64-apple-macosx/release/SetRadio .build-x86_64/x86_64-apple-macosx/release/SetRadio -output "$APP/Contents/MacOS/SetRadio"
+sed "s|<string>0.1.0</string>|<string>$VERSION</string>|" Info.plist > "$APP/Contents/Info.plist"
+lipo -archs "$APP/Contents/MacOS/SetRadio"
+
+codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+
+ZIP="dist/SetRadio-$VERSION.zip"
+rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
+echo "notarizing (takes a few minutes)…"
+xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$APP"
+rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"   # re-zip with the staple
+spctl --assess --type execute --verbose=2 "$APP"
+echo; shasum -a 256 "$ZIP"
+echo "next: gh release create v$VERSION $ZIP --title v$VERSION, then update the cask version and sha256"
