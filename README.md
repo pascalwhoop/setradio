@@ -1,5 +1,7 @@
 # SetRadio
 
+![](assets/cover.png)
+
 Menu-bar radio for long DJ sets (deep house / tech house). It uses YouTube's recommendations without the YouTube UI.
 It plays audio only and keeps 10–20 hours of sets downloaded ahead.
 
