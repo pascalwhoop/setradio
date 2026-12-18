@@ -38,7 +38,7 @@ final class Engine {
     private var cookieBrowser: String?
     private var cookieFetchedAt: Date?
     /// For `status`: "personal (brave)", "anonymous", or why cookies failed.
-    private(set) var recommendationMode = "anonymous"
+    private(set) var recommendationMode = "not checked yet (cookies are read at the next refill; run `setradio upnext` to check now)"
 
     /// Forget the cached cookies (or the cached failure): the next Up Next fetch reads them again.
     func retryCookies() { cookieFetchedAt = nil }
@@ -46,7 +46,7 @@ final class Engine {
     /// Cookie header for Up Next, refreshed every 6 h (1 h after a failure). nil = anonymous.
     private func personalCookies() async -> String? {
         guard let browser = config.cookiesFromBrowser?.trimmingCharacters(in: .whitespaces), !browser.isEmpty else {
-            cookieHeader = nil; recommendationMode = "anonymous"; return nil
+            cookieHeader = nil; recommendationMode = "anonymous (cookiesFromBrowser not set)"; return nil
         }
         let maxAge: TimeInterval = cookieHeader == nil ? 3600 : 6 * 3600
         if browser == cookieBrowser, let t = cookieFetchedAt, Date().timeIntervalSince(t) < maxAge { return cookieHeader }
@@ -227,7 +227,11 @@ final class Engine {
         if seconds >= 600 { markWatched(id) }
     }
 
+    /// A failed report (offline, cookies) is retried after 10 minutes, not on every position save.
+    private var markRetryAfter: [String: Date] = [:]
+
     func markWatched(_ id: String) {
+        if let t = markRetryAfter[id], Date() < t { return }
         guard config.markWatched, let browser = config.cookiesFromBrowser, !browser.isEmpty else { return }
         guard !(state.watchedMarked ?? []).contains(id), !state.banned.contains(id) else { return }
         state.watchedMarked = (state.watchedMarked ?? []) + [id]
@@ -239,10 +243,15 @@ final class Engine {
                 let (_, err, code) = try await YT.runProcess(exe, args)
                 if code == 0 { log("marked watched on YouTube: \(name)") }
                 else {
-                    log("mark watched failed (\(code)): \(err.suffix(200))")
+                    log("mark watched failed (\(code)): \(err.suffix(200)); retry in 10 min")
+                    markRetryAfter[id] = Date().addingTimeInterval(600)
                     state.watchedMarked?.removeAll { $0 == id }
                 }
-            } catch { log("mark watched failed: \(error)"); state.watchedMarked?.removeAll { $0 == id } }
+            } catch {
+                log("mark watched failed: \(error); retry in 10 min")
+                markRetryAfter[id] = Date().addingTimeInterval(600)
+                state.watchedMarked?.removeAll { $0 == id }
+            }
         }
     }
 
