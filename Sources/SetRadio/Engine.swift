@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Keeps N hours of sets downloaded ahead, picked from YouTube mixes of your seeds.
 @MainActor
@@ -15,9 +16,15 @@ final class Engine {
     private var inFlight: Set<String> = []
     private var filling = true
     private var lastFetchFailure: Date?
-    /// After a 403 (YouTube throttling), pause downloads until this time.
+    /// After repeated failures (or a 403 / bot check), pause downloads until this time.
     private var downloadPausedUntil: Date?
-    private var failures: [String: Int] = [:]
+    private var pauseReason = ""
+    /// Transient failures in a row across any videos; 3 trigger a pause. Reset by any success.
+    private var consecutiveFailures = 0
+    /// Number of pauses since the last success: 2, 4, 8... min, capped at 30.
+    private var backoffStep = 0
+    private let pathMonitor = NWPathMonitor()
+    private var online = true
     /// Artists already searched for sets, so the fallback doesn't repeat itself.
     private var searchedArtists: [String: Date] = [:]
 
@@ -28,6 +35,15 @@ final class Engine {
             do { state = try JSONDecoder.iso.decode(State.self, from: d) } catch { log("state.json unreadable, starting fresh: \(error)") }
         }
         cleanupCache()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self, self.online != (path.status == .satisfied) else { return }
+                self.online = path.status == .satisfied
+                log(self.online ? "network is back" : "network is offline")
+                if self.online { self.kick() } else { self.setActivity("Offline") }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "setradio.path"))
     }
 
     var yt: YT { YT(exe: ytdlpExe) }
@@ -496,8 +512,9 @@ final class Engine {
     func tick() async {
         guard !busy else { return }
         busy = true
-        defer { busy = false; setActivity(cachedHours >= config.minCachedHours ? "Idle" : activity) }
+        defer { busy = false; if online { setActivity(cachedHours >= config.minCachedHours ? "Idle" : activity) } }
 
+        if !online { setActivity("Offline"); return }
         if let problem = dependencyProblem() {
             setActivity("Setup needed: \(problem)")
             return
@@ -506,8 +523,9 @@ final class Engine {
 
         if !filling && cachedHours < config.minCachedHours { filling = true }
         while filling && cachedHours < config.maxCachedHours {
+            if !online { setActivity("Offline"); return }
             if let until = downloadPausedUntil, Date() < until {
-                setActivity("YouTube is throttling; resuming downloads soon")
+                setActivity("Downloads paused until \(until.formatted(date: .omitted, time: .shortened)): \(pauseReason)")
                 return
             }
             if eligiblePool().count < 10 { await refillPool() }
@@ -522,6 +540,7 @@ final class Engine {
             setActivity("Downloading \(t?.title.prefix(40) ?? Substring(next))…")
             do {
                 _ = try await yt.downloadAudio(next)
+                consecutiveFailures = 0; backoffStep = 0; downloadPausedUntil = nil
                 if state.banned.contains(next) {
                     try? FileManager.default.removeItem(at: Paths.audio(next))
                 } else {
@@ -529,24 +548,36 @@ final class Engine {
                     log(String(format: "cached %@ (%.1fh ready)", t?.title ?? next, cachedHours))
                 }
             } catch {
-                let n = (failures[next] ?? 0) + 1
-                failures[next] = n
-                log("download failed (\(n)/3) \(next): \(error)")
-                if n >= 3 {
-                    state.banned.insert(next) // dead, private or region-blocked: stop trying
+                let (kind, reason) = YT.classify(error)
+                log("download failed (\(kind)) \(next): \(error)")
+                if kind == .permanent {
+                    state.banned.insert(next) // gone for good: stop trying
+                    log("banned \(t?.title ?? next): \(reason)")
                 } else {
-                    state.pool[next] = (t.map { _ in 0.5 }) ?? 0.5 // retry later, low priority
-                }
-                if "\(error)".contains("403") {
-                    downloadPausedUntil = Date().addingTimeInterval(600)
-                    log("got 403, pausing downloads for 10 min")
+                    state.pool[next] = 0.5 // retry later, low priority; never banned for this
+                    consecutiveFailures += 1
+                    if kind == .botCheck { pause(60 * 60, reason) }
+                    else if kind == .throttled { pause(10 * 60, reason) }
+                    else if consecutiveFailures >= 3 {
+                        pause(min(30, 2 * pow(2, Double(backoffStep))) * 60, reason)
+                        backoffStep += 1
+                    }
                 }
             }
             save()
             onChange?()
+            if downloadPausedUntil.map({ Date() < $0 }) ?? false { continue }
             try? await Task.sleep(for: .seconds(3))
         }
         if cachedHours >= config.maxCachedHours { filling = false }
+    }
+
+    private func pause(_ seconds: TimeInterval, _ reason: String) {
+        downloadPausedUntil = Date().addingTimeInterval(seconds)
+        pauseReason = reason
+        consecutiveFailures = 0
+        log("pausing downloads for \(Int(seconds / 60)) min: \(reason)")
+        setActivity("Downloads paused for \(Int(seconds / 60)) min: \(reason)")
     }
 
     private func setActivity(_ s: String) {

@@ -7,6 +7,37 @@ enum YTError: Error, CustomStringConvertible {
     }
 }
 
+/// What a yt-dlp failure means for the set: only `.permanent` justifies a ban.
+enum FailKind { case permanent, botCheck, throttled, transient }
+
+extension YT {
+    /// Sorts yt-dlp stderr. Permanent = the video itself is gone or locked for good; everything else
+    /// (network, throttling, bot check, a yt-dlp that needs updating, timeouts) is transient.
+    static func classify(_ error: Error) -> (kind: FailKind, reason: String) {
+        let text = "\(error)"
+        let lower = text.lowercased()
+        let line = firstLine(text)
+        for p in ["video unavailable", "private video", "this video has been removed", "members-only", "members only",
+                  "join this channel", "not available in your country", "blocked it in your country", "account associated with this video has been terminated"]
+        where lower.contains(p) { return (.permanent, line) }
+        if lower.contains("confirm you’re not a bot") || lower.contains("confirm you're not a bot") {
+            return (.botCheck, "YouTube wants a bot check (\(line))")
+        }
+        if text.contains("HTTP Error 403") { return (.throttled, "YouTube is throttling (HTTP Error 403)") }
+        if lower.contains("timed out") || lower.contains("timeout") { return (.transient, "timed out (\(line))") }
+        return (.transient, line)
+    }
+
+    /// The first stderr line that says something ("ERROR: ..." preferred), without the "yt-dlp exit N:" prefix.
+    static func firstLine(_ text: String) -> String {
+        var body = text
+        if let r = text.range(of: #"^yt-dlp exit -?\d+: "#, options: .regularExpression) { body = String(text[r.upperBound...]) }
+        let lines = body.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let l = lines.first { $0.hasPrefix("ERROR") } ?? lines.first ?? "unknown error"
+        return String(l.prefix(160))
+    }
+}
+
 /// Thin wrapper around the yt-dlp CLI. Audio only, never video.
 struct YT {
     let exe: String
