@@ -9,3 +9,4 @@ dist/
 *.csr
 *.cer
 *.p12
+*.p8

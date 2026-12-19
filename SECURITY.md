@@ -9,7 +9,7 @@ Only the latest release gets fixes.
 ## Reporting a vulnerability
 
 Use GitHub's private reporting: the repository's Security tab, then "Report a vulnerability". Please do not open a public issue.
-I answer within 7 days. If you want credit, it goes in the release notes.
+I will try to answer within 7 days. If you want credit, it goes in the release notes.
 
 ## What SetRadio accesses
 
