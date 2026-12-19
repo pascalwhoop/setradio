@@ -43,6 +43,29 @@ extension YT {
     }
 }
 
+/// `BROWSER[+KEYRING][:PROFILE][::CONTAINER]`, parsed exactly like yt-dlp's `--cookies-from-browser`
+/// (same grammar), so the Up Next cookie reader and `--mark-watched` always read the same profile.
+struct CookieSpec {
+    var name: String, keyring: String?, profile: String?, container: String?
+
+    static func parse(_ s: String) throws -> CookieSpec {
+        let pattern = #"^([^+:]+)(?:\s*\+\s*([^:]+))?(?:\s*:\s*(?!:)(.+?))?(?:\s*::\s*(.+))?$"#
+        let spec = s.trimmingCharacters(in: .whitespaces)
+        guard let re = try? NSRegularExpression(pattern: pattern), let m = re.firstMatch(in: spec, range: NSRange(spec.startIndex..., in: spec)) else {
+            throw YTError.failed(0, "invalid browser spec \"\(s)\"; use BROWSER[+KEYRING][:PROFILE][::CONTAINER]")
+        }
+        func g(_ i: Int) -> String? { Range(m.range(at: i), in: spec).map { String(spec[$0]) } }
+        var profile = g(3)
+        if let p = profile, p.hasPrefix("~") { profile = (p as NSString).expandingTildeInPath }
+        return CookieSpec(name: g(1)!.lowercased(), keyring: g(2)?.uppercased(), profile: profile, container: g(4))
+    }
+
+    /// Canonical form for yt-dlp's CLI.
+    var cli: String {
+        name + (keyring.map { "+\($0)" } ?? "") + (profile.map { ":\($0)" } ?? "") + (container.map { "::\($0)" } ?? "")
+    }
+}
+
 /// Thin wrapper around the yt-dlp CLI. Audio only, never video.
 struct YT {
     let exe: String
@@ -71,13 +94,14 @@ struct YT {
             info = warning = debug
             def error(self, m, *a, **k): print(m, file=sys.stderr)
             def progress_bar(self): return None
-        name, _, profile = sys.argv[1].partition(':')
-        jar = extract_cookies_from_browser(name, profile or None, logger=Quiet())
+        name, profile, keyring, container = sys.argv[1:5]
+        jar = extract_cookies_from_browser(name, profile or None, logger=Quiet(), keyring=keyring or None, container=container or None)
         for c in jar:
             if (c.domain == 'youtube.com' or c.domain.endswith('.youtube.com')) and not c.is_expired():
                 print(c.name + '=' + c.value)
         """
-        let (out, err, status) = try await runProcess(python[0], Array(python.dropFirst()) + ["-c", code, browser])
+        let spec = try CookieSpec.parse(browser)
+        let (out, err, status) = try await runProcess(python[0], Array(python.dropFirst()) + ["-c", code, spec.name, spec.profile ?? "", spec.keyring ?? "", spec.container ?? ""])
         guard status == 0 else { throw YTError.failed(status, String(err.suffix(300))) }
         let pairs = String(decoding: out, as: UTF8.self).split(separator: "\n").map(String.init)
         guard pairs.contains(where: { $0.hasPrefix("SID=") || $0.hasPrefix("__Secure-3PSID=") }) else {

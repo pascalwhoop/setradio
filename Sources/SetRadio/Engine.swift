@@ -147,7 +147,7 @@ final class Engine {
 
     /// What went wrong reading a browser's cookies, and the fix, in the user's words.
     static func cookieHint(browser: String, error: Error) -> String {
-        let e = "\(error)", name = browser.split(separator: ":").first.map(String.init) ?? browser
+        let e = "\(error)", name = (try? CookieSpec.parse(browser))?.name ?? browser
         let app = ["brave": "Brave Browser", "chrome": "Google Chrome", "chromium": "Chromium", "edge": "Microsoft Edge",
                    "firefox": "Firefox", "opera": "Opera", "safari": "Safari", "vivaldi": "Vivaldi"][name.lowercased()] ?? name
         if e.contains("could not find") || e.contains("Operation not permitted") {
@@ -403,11 +403,12 @@ final class Engine {
         if let t = markRetryAfter[id], Date() < t { return }
         guard config.markWatched, let browser = config.cookiesFromBrowser, !browser.isEmpty else { return }
         guard !(state.watchedMarked ?? []).contains(id), !state.banned.contains(id) else { return }
+        guard let spec = try? CookieSpec.parse(browser) else { log("mark watched skipped: invalid cookiesFromBrowser \"\(browser)\""); return }
         state.watchedMarked = (state.watchedMarked ?? []) + [id]
         let exe = ytdlpExe, name = title(id)
         Task {
             let args = ["--no-update", "--no-warnings", "--skip-download", "--mark-watched",
-                        "--cookies-from-browser", browser, "https://www.youtube.com/watch?v=\(id)"]
+                        "--cookies-from-browser", spec.cli, "https://www.youtube.com/watch?v=\(id)"]
             do {
                 let (_, err, code) = try await YT.runProcess(exe, args)
                 if code == 0 { log("marked watched on YouTube: \(name)") }
