@@ -489,7 +489,12 @@ final class Engine {
             return "Up next: \(title(id))"
         } catch {
             log("pick failed \(id): \(error)")
-            return "Couldn't fetch that video"
+            let (kind, reason) = YT.classify(error)
+            switch kind {
+            case .permanent: return "Can't fetch that video: \(reason)"
+            case .botCheck, .throttled: return "YouTube is blocking downloads right now: \(reason)"
+            case .transient: return "Couldn't fetch that video: \(reason)"
+            }
         }
     }
 
