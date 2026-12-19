@@ -526,9 +526,9 @@ final class Engine {
                 picks = Array(found.filter { !ex2.contains($0.id) }.prefix(count))
                 log("steer \(title(seed)) via artists: promoting \(picks.map { $0.title.prefix(40) })")
             }
+            // Claim every pick before the first download, or tick() could grab pick 2 while pick 1 downloads.
+            for t in picks { state.pool[t.id] = nil; inFlight.insert(t.id) }
             for t in picks {
-                state.pool[t.id] = nil
-                inFlight.insert(t.id)
                 do {
                     _ = try await yt.downloadAudio(t.id)
                     if !state.banned.contains(t.id) { insertAfterPicks(t.id); promoted.append(t) }
