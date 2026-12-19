@@ -5,7 +5,7 @@ DJ sets from YouTube's Up Next, audio only, always cached. This extension is the
 
 ## Setup
 
-1. Install SetRadio: `brew install --cask pascalwhoop/tap/setradio`
+1. Install SetRadio: `brew install --cask pascalwhoop/tap/setradio` (if Homebrew calls the tap untrusted: `brew trust pascalwhoop/tap`, then install again)
 2. Start it once (it lives in the menu bar).
 3. Open **SetRadio** in Raycast.
 
