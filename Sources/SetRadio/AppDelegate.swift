@@ -184,9 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettings() {
-        engine.saveConfig()
+        if !FileManager.default.fileExists(atPath: Paths.config.path) { engine.saveConfig() } // never rewrite an existing file
         openInEditor(Paths.config)
-        flash = "Settings apply on next launch"
+        flash = "Settings apply within a minute of saving the file"
     }
 
     /// Zed, then Cursor, then VS Code, then nvim in Ghostty; else the system default.

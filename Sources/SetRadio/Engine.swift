@@ -6,8 +6,19 @@ import Network
 final class Engine {
     private(set) var config = Config()
     var state = State()
+    private var rawActivity = "Idle"
+    /// A broken config.json or state.json, shown instead of the activity until it is fixed.
+    private var configError: String?
+    private var stateWarning: String?
     /// Human-readable activity line for the menu.
-    private(set) var activity = "Idle"
+    var activity: String {
+        if let e = configError { return "WARNING config.json not applied, using defaults and not saving: \(e)" }
+        if let w = stateWarning { return "WARNING \(w)" }
+        return rawActivity
+    }
+    private var configSnapshot: [String: Any] = [:]
+    private var configMtime: Date?
+    private var configLoadedOnce = false
     /// Called after anything visible changes (queue grew, status changed).
     var onChange: (() -> Void)?
 
@@ -31,10 +42,8 @@ final class Engine {
     init() {
         try? FileManager.default.createDirectory(at: Paths.cache, withIntermediateDirectories: true)
         loadConfig()
-        if let d = try? Data(contentsOf: Paths.state) {
-            do { state = try JSONDecoder.iso.decode(State.self, from: d) } catch { log("state.json unreadable, starting fresh: \(error)") }
-        }
-        cleanupCache()
+        let loaded = loadState()
+        if loaded { cleanupCache() }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self, self.online != (path.status == .satisfied) else { return }
@@ -44,6 +53,39 @@ final class Engine {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "setradio.path"))
+    }
+
+    /// Reads state.json. A file that fails to decode is moved aside (never overwritten) and the cache is left alone.
+    /// A good load refreshes state.json.bak. Returns false when the state is not trustworthy (cache must not be cleaned).
+    private func loadState() -> Bool {
+        guard let d = try? Data(contentsOf: Paths.state) else { return true }
+        do {
+            state = try JSONDecoder.iso.decode(State.self, from: d)
+            let bak = Paths.state.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: bak)
+            try? FileManager.default.copyItem(at: Paths.state, to: bak)
+            return true
+        } catch {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let moved = Paths.home.appendingPathComponent("state.broken-\(stamp).json")
+            try? FileManager.default.moveItem(at: Paths.state, to: moved)
+            stateWarning = "state.json was unreadable and is kept as \(moved.lastPathComponent); starting empty (restore state.json.bak to recover)"
+            log("!!! state.json unreadable (\(Engine.describe(error))). Kept as \(moved.path). Cache cleanup skipped. state.json.bak has the last good copy.")
+            return false
+        }
+    }
+
+    /// "minQuality: expected Double" instead of Swift's multi-line DecodingError dump.
+    nonisolated static func describe(_ error: Error) -> String {
+        guard let e = error as? DecodingError else { return "\(error)" }
+        func path(_ c: DecodingError.Context) -> String { c.codingPath.map(\.stringValue).joined(separator: ".") }
+        switch e {
+        case let .typeMismatch(t, c): return "\(path(c)): expected \(t)"
+        case let .valueNotFound(t, c): return "\(path(c)): missing \(t)"
+        case let .keyNotFound(k, _): return "missing key \(k.stringValue)"
+        case let .dataCorrupted(c): return c.codingPath.isEmpty ? "not valid JSON (\(c.debugDescription))" : "\(path(c)): \(c.debugDescription)"
+        @unknown default: return "\(e)"
+        }
     }
 
     var yt: YT { YT(exe: ytdlpExe) }
@@ -133,22 +175,54 @@ final class Engine {
 
     // MARK: persistence
 
+    private static func mtime(_ u: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
+    }
+
+    private func jsonDict(_ c: Config) -> [String: Any] {
+        ((try? JSONEncoder.pretty.encode(c)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+    }
+
+    /// Reads config.json. If it does not decode, the file stays untouched, defaults are used in memory
+    /// and saveConfig refuses to write until the file loads again (it is re-checked every tick).
     func loadConfig() {
-        if let d = try? Data(contentsOf: Paths.config) {
-            do { config = try JSONDecoder.iso.decode(Config.self, from: d) } catch { log("config.json invalid, using defaults: \(error)") }
-            if config.version < Config.currentVersion {
-                if config.version < 2 { config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) } }
-                if config.version < 3 {
-                    config.denyWords += Config.v3DenyWords.filter { !config.denyWords.contains($0) }
-                    if config.minQuality == 1 { config.minQuality = 2 } // old default -> stricter default
-                }
-                config.version = Config.currentVersion
-                saveConfig()
-                log("config upgraded to v\(Config.currentVersion)")
-            }
-        } else {
+        guard let d = try? Data(contentsOf: Paths.config) else {
+            configError = nil
             saveConfig() // write defaults so the user has something to edit
+            return
         }
+        configMtime = Engine.mtime(Paths.config)
+        let before = config.cookiesFromBrowser
+        do {
+            config = try JSONDecoder.iso.decode(Config.self, from: d)
+            if configError != nil { log("config.json is valid again") }
+            configError = nil
+            configLoadedOnce = true
+            if config.cookiesFromBrowser != before { cookieFetchedAt = nil }
+        } catch {
+            configError = Engine.describe(error)
+            if !configLoadedOnce { config = Config() } // a typo made while running keeps the settings in use
+            log("!!! config.json invalid (\(configError!)); \(configLoadedOnce ? "keeping the previous settings" : "using defaults in memory"), not touching the file")
+            onChange?()
+            return
+        }
+        configSnapshot = jsonDict(config)
+        if config.version < Config.currentVersion {
+            if config.version < 2 { config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) } }
+            if config.version < 3 {
+                config.denyWords += Config.v3DenyWords.filter { !config.denyWords.contains($0) }
+                if config.minQuality == 1 { config.minQuality = 2 } // old default -> stricter default
+            }
+            config.version = Config.currentVersion
+            saveConfig()
+            log("config upgraded to v\(Config.currentVersion)")
+        }
+        onChange?()
+    }
+
+    /// Edits made to config.json by hand while the app runs apply at the next tick.
+    private func reloadConfigIfChanged() {
+        if Engine.mtime(Paths.config) != configMtime { loadConfig() }
     }
 
     func setConfigForTesting(_ c: Config) { config = c }
@@ -210,8 +284,31 @@ final class Engine {
 
     func score(_ id: String) -> Double? { state.pool[id] }
 
+    /// Three-way merge: only keys changed in memory since the last load/save are written over what is
+    /// on disk now, so hand edits made in between survive. Never writes over a file that does not decode.
     func saveConfig() {
-        if let d = try? JSONEncoder.pretty.encode(config) { try? d.write(to: Paths.config, options: .atomic) }
+        guard configError == nil else { log("config.json has an error; not saving (\(configError!))"); return }
+        let mine = jsonDict(config)
+        var merged = mine
+        if let d = try? Data(contentsOf: Paths.config) {
+            guard let disk = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  (try? JSONDecoder.iso.decode(Config.self, from: d)) != nil else {
+                configError = "config.json changed and no longer parses; not overwriting it"
+                log("!!! \(configError!)")
+                return
+            }
+            merged = disk
+            for k in Set(mine.keys).union(configSnapshot.keys) {
+                let m = mine[k] as? NSObject, b = configSnapshot[k] as? NSObject
+                if m == b { continue }
+                if let m { merged[k] = m } else { merged.removeValue(forKey: k) }
+            }
+        }
+        guard let out = try? JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
+        do { try out.write(to: Paths.config, options: .atomic) } catch { log("saving config.json failed: \(error)"); return }
+        if let c = try? JSONDecoder.iso.decode(Config.self, from: out) { config = c }
+        configSnapshot = jsonDict(config)
+        configMtime = Engine.mtime(Paths.config)
     }
 
     func save() {
@@ -510,9 +607,10 @@ final class Engine {
     func kick() { Task { await tick() } }
 
     func tick() async {
+        reloadConfigIfChanged()
         guard !busy else { return }
         busy = true
-        defer { busy = false; if online { setActivity(cachedHours >= config.minCachedHours ? "Idle" : activity) } }
+        defer { busy = false; if online { setActivity(cachedHours >= config.minCachedHours ? "Idle" : rawActivity) } }
 
         if !online { setActivity("Offline"); return }
         if let problem = dependencyProblem() {
@@ -581,8 +679,8 @@ final class Engine {
     }
 
     private func setActivity(_ s: String) {
-        guard s != activity else { return }
-        activity = s
+        guard s != rawActivity else { return }
+        rawActivity = s
         onChange?()
     }
 
