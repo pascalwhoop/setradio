@@ -45,7 +45,7 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "jump", args: "<±seconds>", help: "Seek relative to the current position."),
     .init(name: "login", args: "[browser[:profile]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). --check tests without switching."),
     .init(name: "logout", args: "", help: "Back to anonymous recommendations (stops reading browser cookies)."),
-    .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string)."),
+    .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string). Not settable here: cookiesFromBrowser (use login/logout), ytdlpPath, markWatched (edit config.json)."),
     .init(name: "refill", args: "", help: "Run the cache/refill loop now."),
     .init(name: "log", args: "[lines=50]", help: "Tail of the app log."),
     .init(name: "quit", args: "", help: "Save state and quit the app."),
@@ -288,13 +288,20 @@ final class Control {
             throw Failure(message: "unknown key '\(key)'. Keys: \(dict.keys.sorted().joined(separator: ", "))")
         }
         guard a.count > 1 else { return [key: dict[key] ?? NSNull()] }
+        // These change what SetRadio executes or which of your accounts it touches. Any process of
+        // this user can reach the socket, so they stay out of reach here (reading them is fine).
+        if key == "cookiesFromBrowser" {
+            throw Failure(message: "cookiesFromBrowser can only be changed with `setradio login <browser>` / `setradio logout`.")
+        }
+        if key == "ytdlpPath" || key == "markWatched" {
+            throw Failure(message: "\(key) can't be set over the control socket. Edit config.json (menu: Edit settings…) and restart SetRadio.")
+        }
         let raw = a[1...].joined(separator: " ")
         let value: Any = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed)) ?? raw
         dict[key] = value
         let newData = try JSONSerialization.data(withJSONObject: dict)
         do {
             engine.updateConfig(try JSONDecoder.iso.decode(Config.self, from: newData))
-            if key == "cookiesFromBrowser" { engine.retryCookies() } // also after fixing permissions
         } catch {
             throw Failure(message: "invalid value for \(key): \(error)")
         }

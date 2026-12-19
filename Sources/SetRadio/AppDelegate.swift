@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("SetRadio started. \(engine.state.queue.count) sets cached (\(String(format: "%.1f", engine.cachedHours))h)")
     }
 
-    /// setradio://toggle | play | pause | skip | ban | love | fwd | back  (for Raycast/Karabiner hotkeys)
+    /// setradio://toggle | play | pause | skip | ban | love | fwd | back | next?url= | seed?url=  (hotkeys; no quit: any web page can open this)
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls where u.scheme == "setradio" {
             switch u.host ?? "" {
@@ -47,7 +47,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let link = query(u, "url") { Task { log("next: \(await engine.enqueueNext(fromText: link))") } }
             case "seed":  // setradio://seed?url=<youtube video or playlist link>
                 if let link = query(u, "url") { log("seed: \(engine.addSeed(fromText: link) ?? "no YouTube link")") }
-            case "quit": NSApp.terminate(nil)
             default: log("unknown command \(u)")
             }
             log("command \(u.host ?? "") -> playing=\(player.isPlaying) current=\(player.currentTrack?.title ?? "-") at \(fmtDuration(player.elapsed))")
