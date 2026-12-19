@@ -2,8 +2,13 @@ import Foundation
 
 enum YTError: Error, CustomStringConvertible {
     case failed(Int32, String)
+    /// The watch page loaded but its shape is not what the parser knows (YouTube changed it, or a consent page).
+    case layout(String)
     var description: String {
-        switch self { case let .failed(code, err): return "yt-dlp exit \(code): \(err)" }
+        switch self {
+        case let .failed(code, err): return "yt-dlp exit \(code): \(err)"
+        case let .layout(what): return "YouTube page not understood: \(what)"
+        }
     }
 }
 
@@ -42,8 +47,8 @@ extension YT {
 struct YT {
     let exe: String
 
-    /// yt-dlp always runs signed out: downloads and Mix listings never touch your account.
-    /// Only the Up Next fetch uses your cookies (see `browserCookieHeader`).
+    /// Downloads, listings and searches always run signed out. Your browser cookies are used in two places only:
+    /// the Up Next fetch (`browserCookieHeader`) and, if `markWatched` is on, the `--mark-watched` call (`Engine.markWatched`).
     private var common: [String] { ["--no-update", "--no-warnings"] }
 
     /// Your YouTube cookies from a browser ("brave", "chrome", "firefox", "safari", "edge", "arc"...),
@@ -81,6 +86,19 @@ struct YT {
         return pairs.joined(separator: "; ")
     }
 
+    /// Country for recommendations (`gl`): the user's region so sets are playable where they live. `hl` stays `en` (the parser needs English labels).
+    static var gl: String { Locale.current.region?.identifier ?? "US" }
+
+    /// Up Next requests only: no cookie jar, no URL cache, nothing persisted (URLSession.shared keeps both on disk).
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return URLSession(configuration: c)
+    }()
+
     /// Flat listing of a YouTube mix or playlist (no downloads).
     func list(_ url: String, limit: Int) async throws -> [Track] {
         let args = common + ["--flat-playlist", "--ignore-errors", "--playlist-end", "\(limit)",
@@ -106,12 +124,12 @@ struct YT {
     /// expose related videos). Anonymous unless `cookieHeader` is given. Live streams and
     /// anything without a parseable length come back with duration 0 (filtered later).
     static func upNext(for id: String, cookieHeader: String? = nil) async throws -> (autoplay: String?, items: [Track], signedIn: Bool) {
-        var req = URLRequest(url: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=en&gl=US")!, timeoutInterval: 20)
+        var req = URLRequest(url: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=en&gl=\(gl)")!, timeoutInterval: 20)
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
         // SOCS: answers the EU cookie-consent interstitial with "reject all".
         req.setValue(cookieHeader ?? "SOCS=CAI", forHTTPHeaderField: "Cookie")
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await session.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
             throw YTError.failed(Int32((resp as? HTTPURLResponse)?.statusCode ?? 0), "watch page for \(id)")
         }
@@ -120,7 +138,7 @@ struct YT {
         guard let start = html.range(of: "var ytInitialData = "),
               let end = html.range(of: ";</script>", range: start.upperBound..<html.endIndex),
               let root = try? JSONSerialization.jsonObject(with: Data(html[start.upperBound..<end.lowerBound].utf8)) else {
-            throw YTError.failed(0, "no ytInitialData for \(id) (consent page or layout change)")
+            throw YTError.layout("no ytInitialData for \(id) (consent page or layout change)")
         }
         let watch = ((root as? [String: Any])?["contents"] as? [String: Any])?["twoColumnWatchNextResults"] as? [String: Any]
         let autoplay = (find("autoplayVideo", in: watch ?? [:]).first as? [String: Any])
@@ -144,6 +162,8 @@ struct YT {
             }
             items.append(t)
         }
+        // A page that parses but has no Up Next items is a parser failure, not an empty recommendation.
+        guard !items.isEmpty else { throw YTError.layout("no Up Next items on the watch page of \(id)") }
         return (autoplay, items, signedIn)
     }
 
@@ -151,7 +171,7 @@ struct YT {
         var out: [Any] = []
         func walk(_ o: Any) {
             if let d = o as? [String: Any] {
-                for (k, v) in d { if k == key { out.append(v) }; walk(v) }
+                for (k, v) in d.sorted(by: { $0.key < $1.key }) { if k == key { out.append(v) }; walk(v) } // sorted: same match every run
             } else if let a = o as? [Any] { a.forEach(walk) }
         }
         walk(o)

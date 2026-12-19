@@ -112,6 +112,13 @@ final class Engine {
     private var cookieBrowser: String?
     private var cookieFetchedAt: Date?
     /// For `status`: "personal (brave)", "anonymous", or why cookies failed.
+    /// Whether the Up Next page still parses. `mixOnly` = YouTube probably changed the page; only the Mix feeds the pool.
+    enum UpNextHealth: CustomStringConvertible {
+        case ok, mixOnly(String)
+        var description: String { if case let .mixOnly(r) = self { return "Mix only (\(r))" } else { return "ok" } }
+        var isOK: Bool { if case .ok = self { return true } else { return false } }
+    }
+    private(set) var upNextHealth = UpNextHealth.ok
     private(set) var recommendationMode = "not checked yet (cookies are read at the next refill; run `setradio upnext` to check now)"
 
     /// Forget the cached cookies (or the cached failure): the next Up Next fetch reads them again.
@@ -860,6 +867,8 @@ final class Engine {
             let cookies = await personalCookies()
             let (auto, items, signedIn) = try await YT.upNext(for: seed, cookieHeader: cookies)
             upNextOK = true
+            if !upNextHealth.isOK { log("Up Next parses again") }
+            upNextHealth = .ok
             if cookies != nil && !signedIn {
                 recommendationMode = "anonymous (cookies sent but YouTube says signed out)"
                 cookieFetchedAt = nil // re-read next time
@@ -870,6 +879,7 @@ final class Engine {
             log("up next of \(title(seed))\(signedIn ? " (signed in)" : ""): \(items.count) videos, \(r.sets.count) sets pass")
         } catch {
             log("up next failed for \(seed): \(error)")
+            if case .layout = error as? YTError { upNextHealth = .mixOnly("YouTube page changed?") }
         }
         if r.sets.count < 3 {
             do {

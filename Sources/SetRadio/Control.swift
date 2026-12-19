@@ -112,6 +112,7 @@ final class Control {
             "queue_count": engine.state.queue.count,
             "activity": engine.activity,
             "recommendations": engine.recommendationMode,
+            "up_next": engine.upNextHealth.description,
             "data_dir": Paths.home.path,
         ]
         if let id = player.currentID {
@@ -521,6 +522,7 @@ enum Render {
         let hours = r["cached_hours"].map { "\($0)" } ?? "?"
         out.append("  \(hours)h cached · \(r["queue_count"] ?? 0) sets queued · \(r["activity"] ?? "")")
         if let m = r["recommendations"] as? String { out.append("  recommendations: \(m)") }
+        if let u = r["up_next"] as? String, u != "ok" { out.append("  recommendations: \(u)") }
         return out.joined(separator: "\n")
     }
 
