@@ -269,8 +269,7 @@ final class Control {
         case "refill":
             engine.kick(); return status()
         case "log":
-            let lines = (try? String(contentsOf: Paths.log, encoding: .utf8))?.split(separator: "\n") ?? []
-            return lines.suffix(limit(a, 0, 50)).map(String.init)
+            return logTail(min(max(limit(a, 0, 50), 1), 5000))
         case "quit":
             player.savePosition(); engine.save()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { unlink(ControlPaths.socket) }
