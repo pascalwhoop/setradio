@@ -20,11 +20,19 @@ cask "setradio" do
 
   uninstall quit: "com.pascalwhoop.setradio"
 
-  zap trash: "~/Library/Application Support/SetRadio"
+  zap trash: [
+    "~/.local/bin/setradio",
+    "~/Library/Application Support/SetRadio",
+    "~/Library/Caches/com.pascalwhoop.setradio",
+    "~/Library/HTTPStorages/com.pascalwhoop.setradio",
+    "~/Library/Preferences/com.pascalwhoop.setradio.plist",
+    "~/Library/Saved Application State/com.pascalwhoop.setradio.savedState",
+  ]
 
   caveats <<~EOS
     Start it:            open -a SetRadio   (or: setradio play)
     Personal picks:      setradio login chrome   (or brave, edge, firefox, safari)
-    Control from Raycast: https://github.com/pascalwhoop/setradio/wiki/Raycast
+    Raycast extension:   https://github.com/pascalwhoop/setradio/tree/main/raycast-extension
+    Check your setup:    setradio doctor
   EOS
 end
