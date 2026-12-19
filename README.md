@@ -19,6 +19,8 @@ brew install --cask pascalwhoop/tap/setradio   # the app, plus yt-dlp, ffmpeg an
 open -a SetRadio
 ```
 
+If Homebrew refuses to load it from an "untrusted tap", run `brew trust pascalwhoop/tap` once and install again.
+
 Needs macOS 14 or later. The first set takes 1-3 minutes to download; after that the next 10-20 hours are always ready. SetRadio has no Dock icon: look for the round waveform icon in the menu bar. Updates come with `brew upgrade --cask setradio`, and keep yt-dlp current with `brew upgrade yt-dlp` (old versions get HTTP 403 from YouTube).
 
 The `setradio` command is installed into the Homebrew prefix (`/opt/homebrew/bin` on Apple silicon). If you build from source (see "Developing"), `./build.sh --install` puts it in `~/.local/bin` instead. Run `setradio doctor` if anything seems off.
