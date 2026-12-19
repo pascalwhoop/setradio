@@ -30,8 +30,11 @@ export const titleOf = (t?: Track) => t?.title ?? t?.id ?? "unknown set";
 export function describeError(e: unknown): string {
   if (e instanceof CliMissingError) return `setradio not found. Run: ${INSTALL_HINT}`;
   if (e instanceof NotRunningError) return "SetRadio isn't running";
-  if (e instanceof CommandError) return e.message;
-  return e instanceof Error ? e.message : String(e);
+  const msg = e instanceof Error ? e.message : String(e);
+  // yt-dlp's network errors are long tracebacks; say what they mean.
+  if (/Failed to resolve|nodename nor servname|Network is unreachable|Connection refused|timed out/i.test(msg))
+    return "Can't reach YouTube. Check your internet connection and try again.";
+  return msg;
 }
 
 /** Wraps a no-view command: runs it, then shows one HUD line. */
