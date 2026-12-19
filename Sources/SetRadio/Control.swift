@@ -19,6 +19,8 @@ struct CommandSpec {
 /// Single source of truth for the command list (help output, CLI routing, docs).
 let commandSpecs: [CommandSpec] = [
     .init(name: "help", args: "", help: "This list, as JSON."),
+    .init(name: "version", args: "", help: "App version and build (answered locally)."),
+    .init(name: "doctor", args: "", help: "Check tools, data folder, config, login and Up Next; prints a fix per problem. Works without the app; never starts it. Paste the output into bug reports."),
     .init(name: "status", args: "", help: "Playing state, current set with position, cache hours, activity."),
     .init(name: "queue", args: "[limit=20]", help: "Downloaded sets in play order."),
     .init(name: "history", args: "[limit=20]", help: "Recently played, newest first, with finished/loved/banned flags."),
@@ -410,6 +412,8 @@ enum CLI {
             }
             exit(0)
         }
+        if cmd == "version" { Doctor.version(json: json) }
+        if cmd == "doctor" { Doctor.run(json: json) }
         let req = try! JSONSerialization.data(withJSONObject: ["cmd": cmd, "args": Array(argv.dropFirst())])
         var reply = send(req)
         // Only auto-start the real app; never for a custom SETRADIO_HOME (tests, daemons).
@@ -469,12 +473,16 @@ enum CLI {
         } == 0
     }
 
-    private static func send(_ req: Data) -> Data? {
+    static func send(_ req: Data, timeout: Int = 0) -> Data? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        if timeout > 0 { // a stuck app should not hang the caller
+            var tv = timeval(tv_sec: timeout, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        }
         var addr = unixAddress(ControlPaths.socket)
         let ok = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
