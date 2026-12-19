@@ -110,7 +110,7 @@ MainActor.assumeIsolated {
             player.jump(1e7); await wait(6) // past the end -> clamp -> natural end -> next set
             let b = player.currentID
             check(b != nil && b != a && player.isPlaying, "rolls over to next set on end")
-            check(engine.state.history.last == a && engine.state.finished.contains(a!) && !exists(a), "ended set: in history, counted finished, file deleted")
+            check(engine.state.history.last == a && engine.state.finished.contains(a!) && engine.lastPlayed == a && exists(a), "ended set: in history, counted finished, file kept for undo")
 
             player.skip(); await wait(2)
             let c = player.currentID
