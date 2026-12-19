@@ -84,7 +84,11 @@ struct YT {
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
             throw YTError.failed(Int32((resp as? HTTPURLResponse)?.statusCode ?? 0), "watch page for \(id)")
         }
-        let html = String(decoding: data, as: UTF8.self)
+        return try parseUpNext(html: String(decoding: data, as: UTF8.self), id: id)
+    }
+
+    /// The parsing half of `upNext`, callable on a saved watch page (used by the tests).
+    static func parseUpNext(html: String, id: String) throws -> (autoplay: String?, items: [Track], signedIn: Bool) {
         let signedIn = html.contains("\"LOGGED_IN\":true")
         guard let start = html.range(of: "var ytInitialData = "),
               let end = html.range(of: ";</script>", range: start.upperBound..<html.endIndex),

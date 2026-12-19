@@ -1,0 +1,770 @@
+[
+ {
+  "title": "Kerri Chandler | Boiler Room New York",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 2100000,
+  "ageDays": 2500,
+  "note": "default seed"
+ },
+ {
+  "title": "Folamour | Boiler Room x Sugar Mountain",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 1200000,
+  "ageDays": 2000,
+  "note": "default seed"
+ },
+ {
+  "title": "Solomun | Boiler Room Tulum",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 3000000,
+  "ageDays": 1500,
+  "note": "default seed"
+ },
+ {
+  "title": "Hot Since 82 - Live From A Pirate Ship in Ibiza",
+  "channel": "Hot Since 82",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 900000,
+  "ageDays": 2800,
+  "note": "default seed"
+ },
+ {
+  "title": "Black Coffee for Cercle",
+  "channel": "Cercle",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 24000000,
+  "ageDays": 1800,
+  "note": "default seed"
+ },
+ {
+  "title": "Honey Dijon | Boiler Room",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 2400000,
+  "ageDays": 2400,
+  "note": "default seed"
+ },
+ {
+  "title": "Maceo Plex | Boiler Room Ibiza",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 2800000,
+  "ageDays": 2300,
+  "note": "default seed"
+ },
+ {
+  "title": "Kerri Chandler 90s House Classics Set",
+  "channel": "Kerri Chandler",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 150000,
+  "ageDays": 400,
+  "note": "W13 measured: soft deny '90s' must not drop a seed artist"
+ },
+ {
+  "title": "Jazz House Session at Ronnie Scotts",
+  "channel": "Mixmag",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 300000,
+  "ageDays": 600,
+  "note": "W13 measured: soft deny 'jazz' on trusted channel"
+ },
+ {
+  "title": "Hernan Cattaneo - Resident Podcast 650",
+  "channel": "Hernan Cattaneo",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 80000,
+  "ageDays": 300,
+  "note": "W13 measured: soft deny 'podcast'"
+ },
+ {
+  "title": "Dixon live at Printworks London",
+  "channel": "Dixon",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 500000,
+  "ageDays": 900
+ },
+ {
+  "title": "Ben Böhmer | Cercle Odyssey",
+  "channel": "Cercle",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 9000000,
+  "ageDays": 1100
+ },
+ {
+  "title": "Peggy Gou | DJ Set @ Coachella",
+  "channel": "Coachella",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 1300000,
+  "ageDays": 1000
+ },
+ {
+  "title": "Tale Of Us live at Afterlife Tulum",
+  "channel": "Afterlife",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 3500000,
+  "ageDays": 1200
+ },
+ {
+  "title": "Solomun - Live at Burning Man 2023 Robot Heart",
+  "channel": "Robot Heart",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 700000,
+  "ageDays": 1000
+ },
+ {
+  "title": "Four Tet - Essential Mix",
+  "channel": "BBC Radio 1",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 400000,
+  "ageDays": 2000
+ },
+ {
+  "title": "Dixon @ Ritter Butzke 2019",
+  "channel": "Ritter Butzke",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 600000,
+  "ageDays": 2500
+ },
+ {
+  "title": "Adam Beyer b2b Enrico Sangiuliano | Awakenings ADE 2023",
+  "channel": "Awakenings",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 200000,
+  "ageDays": 700
+ },
+ {
+  "title": "Nora En Pure Live at Ushuaïa Ibiza 2022 | Full Set",
+  "channel": "Nora En Pure",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 250000,
+  "ageDays": 900
+ },
+ {
+  "title": "Fred again.. | Boiler Room London",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 8000000,
+  "ageDays": 1600
+ },
+ {
+  "title": "Bedouin DJ Set | Cercle at the Pyramids of Giza",
+  "channel": "Cercle",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 6000000,
+  "ageDays": 1900
+ },
+ {
+  "title": "Cassy | HÖR Berlin",
+  "channel": "HÖR BERLIN",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 100000,
+  "ageDays": 500
+ },
+ {
+  "title": "Mind Against live set at Time Warp",
+  "channel": "Time Warp",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 300000,
+  "ageDays": 800
+ },
+ {
+  "title": "Carl Cox full set | Sónar 2023",
+  "channel": "Sónar Festival",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 500000,
+  "ageDays": 900
+ },
+ {
+  "title": "Eats Everything b2b Seth Troxler",
+  "channel": "Defected Records",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 400000,
+  "ageDays": 1500
+ },
+ {
+  "title": "Mochakk - Live in Barcelona @ Razzmatazz",
+  "channel": "Mochakk",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 800000,
+  "ageDays": 600
+ },
+ {
+  "title": "Marco Carola @ Music On Ibiza 2019",
+  "channel": "Music On Festival",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 300000,
+  "ageDays": 1800
+ },
+ {
+  "title": "Reinier Zonneveld Live @ Awakenings Festival",
+  "channel": "Awakenings",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 900000,
+  "ageDays": 1000
+ },
+ {
+  "title": "Joris Voorn - Live at Dekmantel Festival 2018",
+  "channel": "Joris Voorn",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 350000,
+  "ageDays": 2000
+ },
+ {
+  "title": "Sasha & John Digweed - Live at Burning Man",
+  "channel": "Sasha",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 200000,
+  "ageDays": 2200
+ },
+ {
+  "title": "Mixmag Lab LDN: Jamie Jones",
+  "channel": "Mixmag",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 150000,
+  "ageDays": 1700
+ },
+ {
+  "title": "Dixon live im Kater Blau",
+  "channel": "Dixon",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 90000,
+  "ageDays": 600,
+  "note": "forecast D6: German title; passes via artist channel"
+ },
+ {
+  "title": "Peggy Gou en vivo desde Coachella",
+  "channel": "Peggy Gou",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 400000,
+  "ageDays": 900,
+  "note": "forecast D6: Spanish title; passes via artist channel"
+ },
+ {
+  "title": "Tony Romera - Live at Sunwaves Festival 2024",
+  "channel": "Tony Romera",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 120000,
+  "ageDays": 300
+ },
+ {
+  "title": "Argy | Live from Printworks London 2023",
+  "channel": "Argy",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 200000,
+  "ageDays": 500
+ },
+ {
+  "title": "Amelie Lens | Boiler Room Berlin",
+  "channel": "Boiler Room",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 1500000,
+  "ageDays": 2300
+ },
+ {
+  "title": "Dennis Cruz - Live at Pacha Ibiza",
+  "channel": "Dennis Cruz",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 70000,
+  "ageDays": 800
+ },
+ {
+  "title": "Chris Luno | Deep House Set | Live from Rooftop",
+  "channel": "Chris Luno",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 60000,
+  "ageDays": 700,
+  "note": "artist channel with set wording"
+ },
+ {
+  "title": "Lee Burridge - All Day I Dream Live at Burning Man",
+  "channel": "All Day I Dream",
+  "real": true,
+  "duration": 5400,
+  "verified": true,
+  "views": 250000,
+  "ageDays": 1500
+ },
+ {
+  "title": "Deep House Mix in Berlin",
+  "channel": "Berlin Sounds",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 50000,
+  "ageDays": 400,
+  "note": "W12/D5 measured: faceless 'in <Capital>'"
+ },
+ {
+  "title": "Deep House Mix at Ibiza Sunset",
+  "channel": "Chill Collective",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 40000,
+  "ageDays": 300,
+  "note": "same trap with 'at'"
+ },
+ {
+  "title": "Knee Deep In Louisiana - Deep House Mix",
+  "channel": "Bayou Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 20000,
+  "ageDays": 300,
+  "note": "W12: track-title phrase"
+ },
+ {
+  "title": "Black Coffee Style Vol. 31 | Deep House Mix",
+  "channel": "Afro Deep",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 20000,
+  "ageDays": 200
+ },
+ {
+  "title": "Deep House Music for Work and Focus 2024",
+  "channel": "Focus Flow",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 300000,
+  "ageDays": 200
+ },
+ {
+  "title": "Morning Coffee House Mix",
+  "channel": "Cafe Vibes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 100000,
+  "ageDays": 500
+ },
+ {
+  "title": "Relaxing Deep House for Studying",
+  "channel": "Study Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 500000,
+  "ageDays": 600
+ },
+ {
+  "title": "Summer Vibes 2024 | Best Of Deep House Mix | Tropical House",
+  "channel": "Tropical Vibes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 900000,
+  "ageDays": 250
+ },
+ {
+  "title": "Best Deep House Mix 2023 | Top 50 Hits",
+  "channel": "House Nation",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 1200000,
+  "ageDays": 500
+ },
+ {
+  "title": "Chillout Lounge Music - Relax Cafe Sunset",
+  "channel": "Lounge Radio",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 200000,
+  "ageDays": 700
+ },
+ {
+  "title": "Deep House Cooking Playlist",
+  "channel": "Kitchen Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 30000,
+  "ageDays": 300
+ },
+ {
+  "title": "Calvin Harris Full Concert Live 4K",
+  "channel": "Concert Archive",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 3000000,
+  "ageDays": 900
+ },
+ {
+  "title": "Martin Garrix Live at Tomorrowland Mainstage",
+  "channel": "Tomorrowland",
+  "real": false,
+  "duration": 5400,
+  "verified": true,
+  "views": 40000000,
+  "ageDays": 1400,
+  "note": "hard deny beats trusted channel"
+ },
+ {
+  "title": "Lofi Deep House Beats to Study to",
+  "channel": "Lofi Girl Clone",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 4000000,
+  "ageDays": 400
+ },
+ {
+  "title": "Trance Classics Mix 2024",
+  "channel": "Trance Nation",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 300000,
+  "ageDays": 300
+ },
+ {
+  "title": "Jazz Piano Lounge for Work",
+  "channel": "Smooth Jazz Cafe",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 900000,
+  "ageDays": 500,
+  "note": "jazz and piano stay out"
+ },
+ {
+  "title": "Smooth Jazz Coffee Shop Playlist 2024",
+  "channel": "Cafe Jazz",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 600000,
+  "ageDays": 300
+ },
+ {
+  "title": "90s Eurodance Hits Megamix",
+  "channel": "Retro Hits",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 400000,
+  "ageDays": 800,
+  "note": "soft deny: untrusted channel, no house context"
+ },
+ {
+  "title": "80s Synthwave Radio",
+  "channel": "Neon Drive",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 200000,
+  "ageDays": 600
+ },
+ {
+  "title": "Podcast Episode 12: Starting a Business",
+  "channel": "Founders Talk",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 5000,
+  "ageDays": 300
+ },
+ {
+  "title": "Minecraft Deep House Mix for Gaming",
+  "channel": "Gamer Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 10000,
+  "ageDays": 200
+ },
+ {
+  "title": "Tomorrowland Aftermovie Reaction",
+  "channel": "Reacts",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 80000,
+  "ageDays": 200
+ },
+ {
+  "title": "Deep House Mix | Vol. 12 | Mixed by DJ Faceless",
+  "channel": "DJ Faceless",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 5000,
+  "ageDays": 200
+ },
+ {
+  "title": "Afro House Mix 2024 | Summer Vibes",
+  "channel": "Afro Vibes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 60000,
+  "ageDays": 300
+ },
+ {
+  "title": "🔥 Best Deep House Mix 2024 🔥",
+  "channel": "Hot Mixes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 70000,
+  "ageDays": 300
+ },
+ {
+  "title": "Tech House Mix 2024 | Party Playlist",
+  "channel": "Party Playlists",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 90000,
+  "ageDays": 300
+ },
+ {
+  "title": "Chill House Music For Your Day",
+  "channel": "Chill Station",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 40000,
+  "ageDays": 400
+ },
+ {
+  "title": "Top 10 Deep House Tracks of 2024",
+  "channel": "Track Charts",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 100000,
+  "ageDays": 100
+ },
+ {
+  "title": "Café Del Mar Chillout Mix 2023",
+  "channel": "Cafe Chill",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 300000,
+  "ageDays": 600
+ },
+ {
+  "title": "Best of Lounge & Deep House - Mixed by DJ X",
+  "channel": "Lounge Sets",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 25000,
+  "ageDays": 400
+ },
+ {
+  "title": "Sleep Music: Deep Ambient Drones",
+  "channel": "Sleepy",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 1000000,
+  "ageDays": 500
+ },
+ {
+  "title": "Wedding Party Mix 2024 Hits",
+  "channel": "Party Mixes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 80000,
+  "ageDays": 200
+ },
+ {
+  "title": "Deep House Mix for Productivity & Coding",
+  "channel": "Code Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 45000,
+  "ageDays": 300
+ },
+ {
+  "title": "Melodic House & Techno Mix 2024 | Rainy Day Vibes",
+  "channel": "Rainy Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 20000,
+  "ageDays": 200
+ },
+ {
+  "title": "Deep House Mix, Tech House, Afro House, Progressive",
+  "channel": "Mix Hub",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 8000,
+  "ageDays": 150
+ },
+ {
+  "title": "Anjunadeep Explorations Study Mix",
+  "channel": "Study Anjuna",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 60000,
+  "ageDays": 300,
+  "note": "hard deny 'study'"
+ },
+ {
+  "title": "Tiësto Live at EDC Las Vegas",
+  "channel": "EDC",
+  "real": false,
+  "duration": 5400,
+  "verified": true,
+  "views": 9000000,
+  "ageDays": 900
+ },
+ {
+  "title": "Hardwell @ Ultra Music Festival",
+  "channel": "Ultra",
+  "real": false,
+  "duration": 5400,
+  "verified": true,
+  "views": 12000000,
+  "ageDays": 1200
+ },
+ {
+  "title": "Best Deep House Mix Pt. 3 - No Ads",
+  "channel": "Ad Free Beats",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 12000,
+  "ageDays": 100
+ },
+ {
+  "title": "House Music Fan Made Concert Edit",
+  "channel": "Fan Edits",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 3000,
+  "ageDays": 100
+ },
+ {
+  "title": "Underground Deep House Mix 2024",
+  "channel": "Underground Mixes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 35000,
+  "ageDays": 350
+ },
+ {
+  "title": "Soulful House Vocal Mix | Sunday Brunch",
+  "channel": "Brunch House",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 18000,
+  "ageDays": 450
+ },
+ {
+  "title": "Jazz House Mix for Relaxing",
+  "channel": "Relax Jazz",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 15000,
+  "ageDays": 300,
+  "note": "soft jazz but also mood playlist: mood rule must still drop it"
+ },
+ {
+  "title": "Good Vibes Only | Feel Good House Mix",
+  "channel": "Good Vibes",
+  "real": false,
+  "duration": 5400,
+  "verified": false,
+  "views": 22000,
+  "ageDays": 300
+ }
+]
