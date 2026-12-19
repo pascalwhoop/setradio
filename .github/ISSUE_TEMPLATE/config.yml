@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/pascalwhoop/setradio#faq
+    about: The README FAQ covers install, the menu-bar icon, 403 errors, steering and uninstall. Run `setradio doctor` first.
+  - name: Security vulnerability
+    url: https://github.com/pascalwhoop/setradio/security/policy
+    about: Please report privately, not in a public issue.

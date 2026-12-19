@@ -1,0 +1,37 @@
+name: YouTube changed / yt-dlp broke
+description: Downloads fail (403, "Sign in to confirm", "Requested format is not available") or Up next shows nothing
+labels: ["type:bug", "area:yt-dlp", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is usually YouTube changing something, and yt-dlp (the downloader SetRadio uses) fixing it within days.
+        Please search the issues for the same error first. If one is pinned, add a thumbs-up there instead of opening a new one.
+  - type: checkboxes
+    id: upgraded
+    attributes:
+      label: Checks
+      options:
+        - label: I ran `brew upgrade yt-dlp` and `setradio refill`, and it still fails.
+          required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: The error text
+      description: From `setradio log 80` (the lines with `failed` or `yt-dlp exit`).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `setradio doctor`
+      description: It shows your yt-dlp version and whether the Up next probe works.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: upstream
+    attributes:
+      label: Matching yt-dlp issue (if you found one)
+      placeholder: https://github.com/yt-dlp/yt-dlp/issues/...

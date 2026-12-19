@@ -1,0 +1,42 @@
+name: Taste / filter report
+description: It played something it shouldn't, or it never plays a set you expected
+labels: ["type:taste", "area:quality-filter", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SetRadio is built for deep house and tech house sets. These reports are welcome when the filter gets that sound wrong:
+        filler compilations that pass, or real sets that get dropped. Each one becomes a test case.
+        Reports about other genres are out of scope.
+  - type: input
+    id: link
+    attributes:
+      label: YouTube link
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong
+      options:
+        - It played something it shouldn't (filler, drift, wrong genre)
+        - A real set was dropped or never shows up
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Output of `setradio why "<link>"`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: filtered
+    attributes:
+      label: Output of `setradio filtered 30`
+      description: Optional, useful for dropped sets.
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (what you expected)
