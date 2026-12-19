@@ -66,7 +66,7 @@ setradio://seed?url=<urlencoded YouTube video or playlist link>
 | Play copied YouTube link next | Downloads that set now and plays it next. It also becomes a loved seed. Use it for sets people send you. |
 | Steer: seed from copied link | A video becomes a loved seed, and its best two matches play next. A playlist URL adds every set in it as a seed. |
 
-Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (menu → Edit settings…). Edit the file, save it, then restart SetRadio. Most keys can also be set live with `setradio config <key> <json>`.
+Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (menu → Edit settings…). Edit the file and save it: changes apply within a minute. A file with a typo is never overwritten; SetRadio keeps the previous settings and `setradio doctor` shows the error. Most keys can also be set live with `setradio config <key> <json>`.
 
 - `seeds`: video IDs or URLs that define your sound.
 - `seedPlaylists`: your YouTube playlist URLs (public or unlisted). Sets in these are used to steer and are not replayed.
@@ -195,7 +195,9 @@ printf 'ID\t4264\tCercle\t1\t\t\tSome title\n' | .build/release/SetRadio --rate 
 
 Always use a separate `SETRADIO_HOME` for tests so they don't touch your queue. Requirements for a source build: Swift 5.10+ and `brew install yt-dlp ffmpeg deno`. For start at login, use menu → Open at login.
 
-Files: `~/Library/Application Support/SetRadio/` (`config.json`, `state.json`, `log.txt` (rotated at 5 MB), `cache/`).
+Files: `~/Library/Application Support/SetRadio/` (`config.json`, `state.json` plus `state.json.bak` from the last good load, `log.txt` (rotated at 5 MB), `cache/`). A `state.json` that can't be read is renamed to `state.broken-<date>.json`, never deleted.
+
+When downloads fail, SetRadio pauses and retries with backoff (2 min up to 30 min). It bans a set only when YouTube says it is gone for good (unavailable, private, removed, members-only, region-blocked).
 
 ## Releasing (maintainer)
 
