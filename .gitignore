@@ -3,3 +3,9 @@ dist/
 .DS_Store
 .build-*/
 .claude/
+
+# signing material, never commit
+*.key
+*.csr
+*.cer
+*.p12
