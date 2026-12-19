@@ -39,7 +39,7 @@ Unix socket that only this user can open (`control.sock` in the data folder, `~/
 | `ban [id]` / `unban <id>` | never play or seed from it (default: the current set, which also skips) |
 | `remove <id>` / `move <id> <index>` | curate the queue (0 = next up) |
 | `search <query>` | YouTube search filtered to sets. Does not queue anything. |
-| `login [browser[+keyring][:profile][::container]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first) / back to anonymous |
+| `login [browser[+keyring][:profile][::container]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first; switching waits for the user to click a confirmation dialog on the Mac) / back to anonymous |
 | `config [key [json]]` | read config, or set a key live (for example `config maxCachedHours 12`). `cookiesFromBrowser`, `ytdlpPath` and `markWatched` can be read but not set here: use `login`/`logout`, or edit `config.json` |
 | `refill` / `log [n]` / `quit` | run the cache loop now / tail the log (`log.txt` is rotated at 5 MB; one `.1` is kept) / save and quit |
 

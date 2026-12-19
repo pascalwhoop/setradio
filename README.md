@@ -131,7 +131,8 @@ macOS protects each app's data folder. To read a browser's cookies, SetRadio nee
 1. Run `setradio login chrome` (or `brave`, `edge`, `firefox`, …; a profile: `chrome:"Profile 1"`). The first read fails, and macOS posts a notification (no pop-up).
 2. Open System Settings → Privacy & Security and switch SetRadio on for that browser.
 3. Run `setradio login chrome` again. Allow the "<Browser> Safe Storage" keychain prompt with "Always Allow".
-4. It prints `signed in to YouTube with chrome`. `setradio login <browser> --check` tests without switching; `setradio logout` goes back to anonymous.
+4. SetRadio asks in a dialog whether to use that browser's login. Click **Use Chrome**. An agent or script can't switch your login without this click.
+5. It prints `signed in to YouTube with chrome`. `setradio login <browser> --check` tests without switching; `setradio logout` goes back to anonymous.
 
 Only Safari needs Full Disk Access instead.
 

@@ -263,10 +263,18 @@ struct YT {
     }
     private static let running = Running()
 
-    /// SIGTERM every yt-dlp / python child we started (called on quit).
+    /// SIGTERM every yt-dlp / python child we started, with the ffmpeg they started (called on quit).
     static func terminateAll() {
         running.lock.lock(); defer { running.lock.unlock() }
-        for p in running.list where p.isRunning { p.terminate() }
+        for p in running.list where p.isRunning { signalGroup(p, SIGTERM) }
+    }
+
+    /// Process puts each child in its own process group (pgid = its pid), and ffmpeg started by yt-dlp
+    /// inherits that group. Signalling the group stops the grandchildren too, which also closes the pipes we read.
+    static func signalGroup(_ p: Process, _ sig: Int32) {
+        let pid = p.processIdentifier
+        guard pid > 0 else { return }
+        if Foundation.kill(-pid, sig) != 0 { Foundation.kill(pid, sig) }
     }
 
     private final class Watch: @unchecked Sendable {
@@ -313,9 +321,9 @@ struct YT {
                         let kill = w.reason != nil
                         w.lock.unlock()
                         if kill {
-                            p.terminate()
+                            signalGroup(p, SIGTERM)
                             Thread.sleep(forTimeInterval: 5)
-                            if p.isRunning { Foundation.kill(p.processIdentifier, SIGKILL) }
+                            signalGroup(p, SIGKILL) // also when yt-dlp is gone but its ffmpeg is not
                             break
                         }
                     }

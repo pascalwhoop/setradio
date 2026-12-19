@@ -16,7 +16,7 @@ Run `setradio help` for the full command list. Full guide: AGENTS.md in https://
 - Curate: `setradio queue 20`, `setradio move <id> 0`, `setradio remove <id>`
 - Why a set was kept or dropped: `setradio why <id|url>`. What the filter dropped lately: `setradio filtered`
 - Tune the filter: `setradio config trustedChannels '["Name"]'`, `blockedChannels`, `minQuality`
-- Settings, applied live: `setradio config`, `setradio config <key> <json>`. `cookiesFromBrowser`, `ytdlpPath` and `markWatched` can't be set this way: tell the user to run `setradio login <browser>` or edit `config.json`
+- Settings, applied live: `setradio config`, `setradio config <key> <json>`. `cookiesFromBrowser`, `ytdlpPath` and `markWatched` can't be set this way: tell the user to run `setradio login <browser>` or edit `config.json`. `setradio login <browser>` waits until the user clicks a confirmation dialog on the Mac
 - Something broken or nothing plays: `setradio doctor` first (it works without the app), then `setradio log 40`
 
 Always quote URLs. `next`, `playnow`, `seed` and `search` take up to a minute.

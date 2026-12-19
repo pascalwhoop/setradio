@@ -45,7 +45,7 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "move", args: "<id> <index>", help: "Reorder the queue (0 = next up)."),
     .init(name: "seek", args: "<seconds>", help: "Seek to an absolute position in the current set."),
     .init(name: "jump", args: "<±seconds>", help: "Seek relative to the current position."),
-    .init(name: "login", args: "[browser[+keyring][:profile][::container]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). --check tests without switching."),
+    .init(name: "login", args: "[browser[+keyring][:profile][::container]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). Switching asks you in a dialog first. --check tests without switching."),
     .init(name: "logout", args: "", help: "Back to anonymous recommendations (stops reading browser cookies)."),
     .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string). Not settable here: cookiesFromBrowser (use login/logout), ytdlpPath, markWatched (edit config.json)."),
     .init(name: "refill", args: "", help: "Run the cache/refill loop now."),
@@ -258,6 +258,9 @@ final class Control {
             guard r.ok else { throw Failure(message: r.message) }
             if !a.contains("--check") {
                 if let e = engine.configProblem { throw Failure(message: "config.json has an error, so nothing was saved. Fix it first (setradio doctor): \(e)") }
+                if engine.config.cookiesFromBrowser != browser, !confirmLogin(browser) {
+                    throw Failure(message: "Not switched: Cancel was clicked in SetRadio's dialog. Recommendations stay \(engine.config.cookiesFromBrowser.map { "from \($0)" } ?? "anonymous").")
+                }
                 var c = engine.config; c.cookiesFromBrowser = browser
                 engine.updateConfig(c); engine.retryCookies()
             }
@@ -283,6 +286,20 @@ final class Control {
         }
     }
 
+
+    /// Switching the cookie source lets SetRadio read another browser's login, so a person has to agree in a dialog.
+    /// The CLI may be run by an agent or a script, so a terminal prompt is not enough.
+    private func confirmLogin(_ browser: String) -> Bool {
+        let alert = NSAlert()
+        let name = browser.split(separator: ":").first.map { String($0).split(separator: "+").first.map(String.init) ?? browser } ?? browser
+        alert.messageText = "Use your YouTube login from \(name.capitalized)?"
+        let from = engine.config.cookiesFromBrowser.map { "It replaces the login from \($0). " } ?? ""
+        alert.informativeText = "`setradio login \(browser)` asked for this. SetRadio will read your youtube.com cookies from \(name.capitalized) to get your personal Up Next. \(from)Click Cancel if you did not ask for it."
+        alert.addButton(withTitle: "Use \(name.capitalized)")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
     private func config(_ a: [String]) throws -> Any {
         let data = try JSONEncoder.pretty.encode(engine.config)
         var dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
