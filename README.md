@@ -76,6 +76,7 @@ Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (m
 - `minCachedHours` / `maxCachedHours`: cache hysteresis (default 10 / 20 h ≈ 1.2 GB).
 - `minSetMinutes` / `maxSetMinutes`: length filter (default 40–240 min).
 - `denyWords`: whole words matched against title and channel; removes drift (EDM, hip hop, lofi, trance, off-genre artists, …).
+- `softDenyWords`: ambiguous words (90s, 80s, jazz, piano, podcast). They drop a set only from an untrusted channel whose title names no house, techno, set or DJ context, so "Jazz House Session at Ronnie Scott's" passes and a jazz piano mix does not.
 - `minQuality`: sets that score below this are never queued (default 2: favours dropping filler over catching every set). See below.
 - `trustedChannels` / `blockedChannels`: extra channels to always trust or never play.
 
