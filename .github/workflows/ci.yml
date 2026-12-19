@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  swift:
+    # macos-15 ships Xcode 16 (Swift 6 toolchain), which includes swift-testing.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build -c release
+      - run: swift test
+
+  raycast:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: raycast-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: raycast-extension/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint

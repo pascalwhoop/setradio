@@ -5,6 +5,8 @@ let package = Package(
     name: "SetRadio",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "SetRadio", path: "Sources/SetRadio")
+        .executableTarget(name: "SetRadio", path: "Sources/SetRadio"),
+        .testTarget(name: "SetRadioTests", dependencies: ["SetRadio"], path: "Tests/SetRadioTests",
+                    resources: [.copy("Fixtures")]),
     ]
 )

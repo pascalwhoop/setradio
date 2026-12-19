@@ -17,7 +17,7 @@ if argv.count > 1, !modeFlags.contains(argv[1]), !argv[1].hasPrefix("-") {
 // Offline rule check: TSV on stdin (id, duration s, channel, verified 0/1, views, age days, title).
 // Prints score and reasons per line. Trust comes from the real state/config, read-only.
 if argv.count > 1, argv[1] == "--rate" {
-    let cfg = Engine.readConfig()
+    var cfg = Engine.readConfig(); cfg.migrate()
     let ctx = Engine.qualityContext(config: cfg, state: Engine.readState())
     while let line = readLine() {
         let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -25,7 +25,7 @@ if argv.count > 1, argv[1] == "--rate" {
         let t = Track(id: f[0], title: f[6], duration: Double(f[1]) ?? 0, channel: f[2].isEmpty ? nil : f[2],
                       verified: f[3].isEmpty ? nil : f[3] == "1", views: Int(f[4]), ageDays: Int(f[5]))
         let v = Quality.rate(t, ctx)
-        if let w = Engine.denyHit(t.title + " · " + (t.channel ?? ""), cfg.denyWords) {
+        if let w = Quality.denyHit(t, hard: cfg.denyWords, soft: cfg.softDenyWords, ctx: ctx) {
             print("\(t.id)\t-99\tdeny word \"\(w)\"")
         } else {
             print("\(t.id)\t\(Int(v.score))\t\(v.reasons.joined(separator: "; "))")

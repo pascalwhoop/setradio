@@ -31,6 +31,9 @@ struct Config: Codable {
     var maxSetMinutes: Double = 240
     /// Whole-word title filters (case-insensitive) that keep drift out.
     var denyWords: [String] = Config.defaultDenyWords
+    /// Ambiguous words (90s, jazz, piano...) that only drop a set from an untrusted channel whose title names no
+    /// house/techno/DJ-set context. Not for jazz listeners: "jazz" and "piano" stay, but "Jazz House Session" passes.
+    var softDenyWords: [String] = Config.defaultSoftDenyWords
     var ytdlpPath: String = "/opt/homebrew/bin/yt-dlp"
     /// Sets scoring below this are never queued (see `setradio why <id>`). Default 2 favours
     /// precision: some real sets are missed, almost no filler gets through. 1 = looser.
@@ -44,7 +47,7 @@ struct Config: Codable {
     var blockedChannels: [String] = []
     /// Bumped when defaults change in a way existing config files should pick up.
     var version: Int = Config.currentVersion
-    static let currentVersion = 3
+    static let currentVersion = 4
     /// Deny words added in version 2 (merged into older config files once).
     static let v2DenyWords = ["trance", "psytrance", "bounce", "hard techno", "schranz", "hardgroove"]
     /// Version 3: artists far from deep/tech house that YouTube keeps recommending next to it.
@@ -62,10 +65,28 @@ struct Config: Codable {
         "OsXh7bvZFF4", // Maceo Plex | Boiler Room Ibiza
     ]
 
+    /// Version 4: these moved from `denyWords` to `softDenyWords`.
+    static let defaultSoftDenyWords = ["90s", "80s", "jazz", "piano", "podcast"]
+
+    /// Applies version migrations in place. Only moves the old default words, so user edits survive.
+    mutating func migrate() {
+        if version < 2 { denyWords += Config.v2DenyWords.filter { !denyWords.contains($0) } }
+        if version < 3 {
+            denyWords += Config.v3DenyWords.filter { !denyWords.contains($0) }
+            if minQuality == 1 { minQuality = 2 } // old default -> stricter default
+        }
+        if version < 4 {
+            let moved = denyWords.filter { Config.defaultSoftDenyWords.contains($0.lowercased()) }
+            denyWords.removeAll { Config.defaultSoftDenyWords.contains($0.lowercased()) }
+            softDenyWords += moved.filter { !softDenyWords.contains($0) }
+        }
+        version = Config.currentVersion
+    }
+
     static let defaultDenyWords = [
         "hip hop", "hip-hop", "r&b", "rnb", "rap", "trap", "drake", "edm", "mainstage", "big room",
         "hardstyle", "dubstep", "drum and bass", "dnb", "lofi", "lo-fi", "study", "sleep", "sleeping",
-        "piano", "jazz", "classical", "christmas", "xmas", "90s", "80s", "podcast", "interview",
+        "classical", "christmas", "xmas", "interview",
         "documentary", "reaction", "tutorial", "gta", "ingame", "in-game", "nightcore", "phonk",
         "reggaeton", "guetta", "avicii", "chainsmokers", "kygo", "coldplay", "bieber", "4k uhd",
     ] + v2DenyWords + v3DenyWords
@@ -84,6 +105,7 @@ struct Config: Codable {
         minSetMinutes = try c.decodeIfPresent(Double.self, forKey: .minSetMinutes) ?? d.minSetMinutes
         maxSetMinutes = try c.decodeIfPresent(Double.self, forKey: .maxSetMinutes) ?? d.maxSetMinutes
         denyWords = try c.decodeIfPresent([String].self, forKey: .denyWords) ?? d.denyWords
+        softDenyWords = try c.decodeIfPresent([String].self, forKey: .softDenyWords) ?? d.softDenyWords
         ytdlpPath = try c.decodeIfPresent(String.self, forKey: .ytdlpPath) ?? d.ytdlpPath
         minQuality = try c.decodeIfPresent(Double.self, forKey: .minQuality) ?? d.minQuality
         trustedChannels = try c.decodeIfPresent([String].self, forKey: .trustedChannels) ?? d.trustedChannels

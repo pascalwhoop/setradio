@@ -1,5 +1,7 @@
 # SetRadio
 
+[![CI](https://github.com/pascalwhoop/setradio/actions/workflows/ci.yml/badge.svg)](https://github.com/pascalwhoop/setradio/actions/workflows/ci.yml)
+
 ![](assets/cover.png)
 
 Menu-bar radio for long DJ sets (deep house / tech house). It uses YouTube's recommendations without the YouTube UI.
