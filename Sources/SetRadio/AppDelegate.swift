@@ -1,9 +1,10 @@
 import AppKit
 import ServiceManagement
+import UserNotifications
 
 /// Menu-bar UI: left-click = play/pause, right-click = menu.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     let engine = Engine()
     lazy var player = Player(engine: engine)
     private var statusItem: NSStatusItem!
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var server: ControlServer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        let firstRun = !FileManager.default.fileExists(atPath: Paths.state.path)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = statusItem.button {
             b.target = self
@@ -28,8 +30,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server = ControlServer(path: ControlPaths.socket) { data in await control.handle(data) }
         server?.start()
         engine.start()
+        if firstRun { welcome() }
         log("SetRadio started. \(engine.state.queue.count) sets cached (\(String(format: "%.1f", engine.cachedHours))h)")
     }
+
+    /// First launch only: say where the app lives (it has no window and no Dock icon). macOS asks for permission once.
+    private func welcome() {
+        guard Bundle.main.bundleIdentifier != nil else { return } // a bare binary has no notification center
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { granted, _ in
+            guard granted else { return }
+            let m = UNMutableNotificationContent()
+            m.title = "SetRadio"
+            m.body = "SetRadio is in your menu bar: click ▶ to start"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "welcome", content: m, trigger: nil))
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner] }
 
     /// setradio://toggle | play | pause | skip | ban | love | fwd | back | next?url= | seed?url=  (hotkeys; no quit: any web page can open this)
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -131,6 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(login)
         menu.addItem(item("Edit settings…", #selector(openSettings), ","))
         menu.addItem(item("Show cache & log in Finder", #selector(openFolder), ""))
+        menu.addItem(item("Help & CLI…", #selector(openHelp), ""))
+        menu.addItem(info(Doctor.versionLine()))
         menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
     }
 
@@ -185,10 +206,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() {
         engine.saveConfig()
         openInEditor(Paths.config)
-        flash = "Settings apply on next launch"
+        flash = "Save the file, then restart SetRadio to apply"
     }
 
-    /// Zed, then Cursor, then VS Code, then nvim in Ghostty; else the system default.
+    /// Zed, then Cursor, then VS Code, then nvim in Ghostty; else `open -t` (TextEdit or your default text editor).
     private func openInEditor(_ file: URL) {
         let ws = NSWorkspace.shared
         for id in ["dev.zed.Zed", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode"] {
@@ -205,9 +226,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ws.openApplication(at: term, configuration: cfg)
             return
         }
-        ws.open(file)
+        // Plain text editor (TextEdit unless you changed it); never Xcode, which is what .json can open by default.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-t", file.path]
+        try? p.run()
     }
 
+    @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/pascalwhoop/setradio#readme")!) }
     @objc private func openFolder() { NSWorkspace.shared.activateFileViewerSelecting([Paths.log]) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
