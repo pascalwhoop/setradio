@@ -270,7 +270,7 @@ final class Control {
             let lines = (try? String(contentsOf: Paths.log, encoding: .utf8))?.split(separator: "\n") ?? []
             return lines.suffix(limit(a, 0, 50)).map(String.init)
         case "quit":
-            player.savePosition(); engine.save()
+            player.savePosition(); engine.shutdown()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { unlink(ControlPaths.socket) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp?.terminate(nil); exit(0) }
             return ["quitting": true]

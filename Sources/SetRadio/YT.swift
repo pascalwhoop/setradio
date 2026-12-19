@@ -85,7 +85,7 @@ struct YT {
     func list(_ url: String, limit: Int) async throws -> [Track] {
         let args = common + ["--flat-playlist", "--ignore-errors", "--playlist-end", "\(limit)",
                              "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s", url]
-        let (out, err, code) = try await run(args)
+        let (out, err, code) = try await run(args, timeout: limit > 100 ? 90 : 30)
         // --ignore-errors can exit non-zero on one bad entry; only fail if we got nothing.
         if code != 0 && out.isEmpty { throw YTError.failed(code, String(err.suffix(400))) }
         return String(decoding: out, as: UTF8.self).split(separator: "\n").compactMap { line in
@@ -188,7 +188,13 @@ struct YT {
         let args = common + ["--no-playlist", "-f", "bestaudio[ext=m4a]/140", "-o", tmpl,
                              "--retries", "5", "--fragment-retries", "5",
                              "--print", "after_move:filepath", "https://www.youtube.com/watch?v=\(id)"]
-        let (_, err, code) = try await run(args)
+        let prefix = id
+        let probe: @Sendable () -> Int = { // bytes on disk for this set: a download that grows is not stuck
+            ((try? FileManager.default.contentsOfDirectory(at: Paths.cache, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix(prefix) }
+                .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }
+        let (_, err, code) = try await run(args, timeout: 2 * 3600, idle: 300, probe: probe)
         if code != 0 { throw YTError.failed(code, String(err.suffix(400))) }
         let url = Paths.audio(id)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -197,11 +203,35 @@ struct YT {
         return url
     }
 
-    private func run(_ args: [String]) async throws -> (Data, String, Int32) {
-        try await YT.runProcess(exe, args)
+    private func run(_ args: [String], timeout: TimeInterval = 30, idle: TimeInterval? = nil,
+                     probe: (@Sendable () -> Int)? = nil) async throws -> (Data, String, Int32) {
+        try await YT.runProcess(exe, args, timeout: timeout, idle: idle, probe: probe)
     }
 
-    static func runProcess(_ exe: String, _ args: [String]) async throws -> (Data, String, Int32) {
+    /// Child processes that are running, so `terminateAll()` can stop them on quit.
+    private final class Running: @unchecked Sendable {
+        let lock = NSLock()
+        var list: [Process] = []
+    }
+    private static let running = Running()
+
+    /// SIGTERM every yt-dlp / python child we started (called on quit).
+    static func terminateAll() {
+        running.lock.lock(); defer { running.lock.unlock() }
+        for p in running.list where p.isRunning { p.terminate() }
+    }
+
+    private final class Watch: @unchecked Sendable {
+        let lock = NSLock()
+        var last = Date()
+        var reason: String?
+        func touch() { lock.lock(); last = Date(); lock.unlock() }
+    }
+
+    /// Runs a child process. Killed (SIGTERM, then SIGKILL) after `timeout` seconds in total, or, when `idle`
+    /// is set, after that many seconds with no output and no change in `probe` (e.g. the size of the download).
+    static func runProcess(_ exe: String, _ args: [String], timeout: TimeInterval = 30, idle: TimeInterval? = nil,
+                           probe: (@Sendable () -> Int)? = nil) async throws -> (Data, String, Int32) {
         try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
                 let p = Process()
@@ -215,16 +245,51 @@ struct YT {
                 p.standardOutput = out
                 p.standardError = err
                 do { try p.run() } catch { cont.resume(throwing: error); return }
+                running.lock.lock(); running.list.append(p); running.lock.unlock()
+                defer { running.lock.lock(); running.list.removeAll { $0 === p }; running.lock.unlock() }
+
+                let w = Watch()
+                let started = Date()
+                DispatchQueue.global().async {
+                    var lastProbe = probe?() ?? 0
+                    while p.isRunning {
+                        Thread.sleep(forTimeInterval: 1)
+                        guard p.isRunning else { break }
+                        if let probe { let v = probe(); if v != lastProbe { lastProbe = v; w.touch() } }
+                        w.lock.lock()
+                        let quiet = Date().timeIntervalSince(w.last)
+                        if w.reason == nil {
+                            if Date().timeIntervalSince(started) > timeout { w.reason = "timed out after \(Int(timeout)) s" }
+                            else if let idle, quiet > idle { w.reason = "timed out: no output for \(Int(idle)) s" }
+                        }
+                        let kill = w.reason != nil
+                        w.lock.unlock()
+                        if kill {
+                            p.terminate()
+                            Thread.sleep(forTimeInterval: 5)
+                            if p.isRunning { Foundation.kill(p.processIdentifier, SIGKILL) }
+                            break
+                        }
+                    }
+                }
+                func drain(_ h: FileHandle) -> Data {
+                    var all = Data()
+                    while case let d = h.availableData, !d.isEmpty { all.append(d); w.touch() }
+                    return all
+                }
                 var errData = Data()
                 let g = DispatchGroup()
                 g.enter()
-                DispatchQueue.global().async {
-                    errData = err.fileHandleForReading.readDataToEndOfFile(); g.leave()
-                }
-                let outData = out.fileHandleForReading.readDataToEndOfFile()
+                DispatchQueue.global().async { errData = drain(err.fileHandleForReading); g.leave() }
+                let outData = drain(out.fileHandleForReading)
                 g.wait()
                 p.waitUntilExit()
-                cont.resume(returning: (outData, String(decoding: errData, as: UTF8.self), p.terminationStatus))
+                w.lock.lock(); let reason = w.reason; w.lock.unlock()
+                if let reason {
+                    cont.resume(throwing: YTError.failed(-1, "\(reason). \(String(decoding: errData.suffix(300), as: UTF8.self))"))
+                } else {
+                    cont.resume(returning: (outData, String(decoding: errData, as: UTF8.self), p.terminationStatus))
+                }
             }
         }
     }

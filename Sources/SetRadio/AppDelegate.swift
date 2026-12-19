@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ note: Notification) {
         unlink(ControlPaths.socket)
         player.savePosition()
-        engine.save()
+        engine.shutdown()
     }
 
     @objc private func clicked() {

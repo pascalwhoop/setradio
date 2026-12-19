@@ -225,6 +225,12 @@ final class Engine {
         if Engine.mtime(Paths.config) != configMtime { loadConfig() }
     }
 
+    /// Quit: stop child yt-dlp processes (they would keep writing after we are gone) and save.
+    func shutdown() {
+        YT.terminateAll()
+        save()
+    }
+
     func setConfigForTesting(_ c: Config) { config = c }
 
     /// Apply a new config immediately (used by the CLI) and persist it.
