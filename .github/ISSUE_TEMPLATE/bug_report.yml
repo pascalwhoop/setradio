@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work (nothing plays, a crash, a CLI error, a wrong menu item)
+labels: ["type:bug", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        First run `brew upgrade yt-dlp` and try again: most download errors come from an old yt-dlp.
+        The output below can contain set titles and file paths, never cookies. Remove anything you don't want to share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `setradio doctor`
+      description: If your version has no `doctor` yet, paste `setradio version` and update with `brew upgrade --cask setradio`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `setradio status`
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Output of `setradio log 80`
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options: [Homebrew cask, build.sh from source, other]
+  - type: dropdown
+    id: cookies
+    attributes:
+      label: Personal recommendations (`setradio login`)
+      options: [off, brave, chrome, edge, firefox, safari, other]

@@ -9,14 +9,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp .build/release/SetRadio "$APP/Contents/MacOS/SetRadio"
 cp Info.plist "$APP/Contents/Info.plist"
-# macOS ties privacy grants (Full Disk Access for browser cookies) to the signature.
+# macOS ties privacy grants (the per-app "access data from <Browser>" permission that reading
+# browser cookies needs; only Safari wants Full Disk Access) to the signature.
 # An ad-hoc signature changes on every build, so each rebuild drops the grant.
 # A stable identity named "SetRadio Local" in the keychain keeps it.
 if security find-identity -p codesigning 2>/dev/null | grep -q '"SetRadio Local"'; then
   codesign --force --sign "SetRadio Local" "$APP"
 else
   codesign --force --sign - "$APP"
-  echo "note: ad-hoc signed; privacy grants such as Full Disk Access must be given again after this build"
+  echo "note: ad-hoc signed; browser-data permissions must be given again after this build"
 fi
 echo "built $APP"
 if [[ "${1:-}" == "--install" ]]; then

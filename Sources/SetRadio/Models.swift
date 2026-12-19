@@ -159,14 +159,39 @@ enum Paths {
     static func audio(_ id: String) -> URL { cache.appendingPathComponent("\(id).m4a") }
 }
 
+private let logStamp = ISO8601DateFormatter()
+private let logLock = NSLock()
+private let logMaxBytes = 5_000_000
+
+/// Appends to log.txt. At 5 MB the file moves to log.txt.1 (one old file is kept).
 func log(_ msg: String) {
-    let line = "\(ISO8601DateFormatter().string(from: Date())) \(msg)\n"
+    logLock.lock(); defer { logLock.unlock() }
+    let line = "\(logStamp.string(from: Date())) \(msg)\n"
     FileHandle.standardError.write(line.data(using: .utf8)!)
+    let fm = FileManager.default
+    if let size = (try? fm.attributesOfItem(atPath: Paths.log.path))?[.size] as? Int, size > logMaxBytes {
+        let old = URL(fileURLWithPath: Paths.log.path + ".1")
+        try? fm.removeItem(at: old)
+        try? fm.moveItem(at: Paths.log, to: old)
+    }
     if let h = try? FileHandle(forWritingTo: Paths.log) {
         h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
     } else {
         try? line.data(using: .utf8)!.write(to: Paths.log)
     }
+}
+
+/// The last `n` lines of log.txt, reading only the end of the file.
+func logTail(_ n: Int) -> [String] {
+    guard let h = try? FileHandle(forReadingFrom: Paths.log) else { return [] }
+    defer { try? h.close() }
+    let size = Int((try? h.seekToEnd()) ?? 0)
+    let want = min(size, max(65_536, n * 400))
+    try? h.seek(toOffset: UInt64(size - want))
+    let text = String(decoding: (try? h.read(upToCount: want)) ?? Data(), as: UTF8.self)
+    var lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    if want < size, !lines.isEmpty { lines.removeFirst() } // starts mid-line
+    return Array(lines.suffix(n))
 }
 
 /// Pulls an 11-char video ID out of a URL or bare ID.

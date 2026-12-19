@@ -24,7 +24,10 @@ APP=dist/SetRadio.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 lipo -create .build-arm64/arm64-apple-macosx/release/SetRadio .build-x86_64/x86_64-apple-macosx/release/SetRadio -output "$APP/Contents/MacOS/SetRadio"
-sed "s|<string>0.1.0</string>|<string>$VERSION</string>|" Info.plist > "$APP/Contents/Info.plist"
+# Version the copy inside the bundle, never the repo's Info.plist.
+cp Info.plist "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
 lipo -archs "$APP/Contents/MacOS/SetRadio"
 
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"

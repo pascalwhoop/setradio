@@ -2,7 +2,7 @@
 
 SetRadio is a macOS menu-bar player for long DJ sets from YouTube (audio only, 10–20 h cached ahead).
 People use the menu-bar icon. Agents use the `setradio` CLI, which talks to the running app over a
-Unix socket that only this user can open (`~/Library/Application Support/SetRadio/control.sock`). It has no network port.
+Unix socket that only this user can open (`control.sock` in the data folder, `~/Library/Application Support/SetRadio/` by default). It has no network port.
 
 ## Contract
 
@@ -12,7 +12,8 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 - Exit code: `0` ok, `1` command error, `2` app not reachable. If the app is not running, the CLI starts it
   (only for the real data folder, never when `SETRADIO_HOME` is set).
 - Only one instance runs per data folder, and only one menu-bar app runs in total. Extra launches exit at once.
-- `setradio help` lists every command with its arguments (it is answered locally).
+- `setradio help`, `setradio version` and `setradio doctor` are answered locally, so they work when the app is not running (`doctor` never starts it).
+- Run `setradio doctor` first when something fails: tools and versions, data folder, config, login, an Up Next probe and the app's signature, with a fix per problem. Add `--json` for structured checks (`status`: `ok`, `warn`, `fail`).
 - IDs are 11-character YouTube video IDs. Wherever an ID is accepted, a URL works too (watch, youtu.be, `?si=` share links).
 - **Quote URLs** in the shell (`"https://...?v=..."`), because zsh treats `?` as a wildcard.
 - `next`, `playnow`, `seed` and `search` call YouTube and can take 5–60 s. They return when the work is done.
@@ -21,7 +22,8 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 
 | Command | Purpose |
 |---|---|
-| `status` | playing, current set (id, title, position_s, duration_s, loved), cached_hours, queue_count, activity |
+| `version` / `doctor` | app version and build / health checks with fixes (both answered locally; `doctor` exits 1 on a failed check) |
+| `status` | playing, current set (id, title, position_s, duration_s, loved), cached_hours, queue_count, activity, recommendations (`personal (brave)`, `anonymous (...)`, or `Mix only ...` when YouTube's Up next could not be read), upNextHealth |
 | `queue [n]` / `history [n]` | the downloaded queue in order / recent plays with flags |
 | `candidates [n]` | next sets to download, best first: rank and quality (`q+5`) |
 | `filtered [n]` | recommendations the filters dropped, with the reason |
@@ -38,8 +40,8 @@ Unix socket that only this user can open (`~/Library/Application Support/SetRadi
 | `remove <id>` / `move <id> <index>` | curate the queue (0 = next up) |
 | `search <query>` | YouTube search filtered to sets. Does not queue anything. |
 | `login [browser[:profile]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first) / back to anonymous |
-| `config [key [json]]` | read config, or set a key live (for example `config maxCachedHours 12`) |
-| `refill` / `log [n]` / `quit` | run the cache loop now / tail the log / save and quit |
+| `config [key [json]]` | read config, or set a key live (for example `config maxCachedHours 12`). `cookiesFromBrowser`, `ytdlpPath` and `markWatched` can be read but not set here: use `login`/`logout`, or edit `config.json` |
+| `refill` / `log [n]` / `quit` | run the cache loop now / tail the log (`log.txt` is rotated at 5 MB; one `.1` is kept) / save and quit |
 
 ## Recipes
 
@@ -81,7 +83,7 @@ Loved sets weigh 3, finished sets (≥80 % played) 2, config/playlist seeds 1. P
 
 ## Files (read-only for agents unless asked)
 
-`~/Library/Application Support/SetRadio/`: `config.json` (edit through `setradio config` so changes apply live),
+`~/Library/Application Support/SetRadio/`: `config.json` (edit through `setradio config` so changes apply live; a hand edit applies after a restart),
 `state.json` (queue, history, pool; the app owns it, so do not write it while the app runs), `log.txt`, `cache/*.m4a`.
 
 ## Developing
@@ -91,9 +93,11 @@ swift build -c release
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio --daemon --muted &   # headless instance with its own data dir
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio status               # CLI against it
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio --playtest           # muted end-to-end checks (8)
-./build.sh --install                                               # app to ~/Applications, CLI to ~/.local/bin/setradio
+./build.sh --install                                               # app to ~/Applications, CLI to ~/.local/bin/setradio (a brew install puts it in the brew prefix)
 ```
 
-Code: `Engine.swift` (seeding, scoring, cache), `Player.swift` (AVPlayer, Now Playing), `Control.swift`
+Code: `Doctor.swift` (`version`, `doctor`), `Engine.swift` (seeding, scoring, cache), `Player.swift` (AVPlayer, Now Playing), `Control.swift`
 (command list, socket server, CLI client), `AppDelegate.swift` (menu bar), `YT.swift` (yt-dlp wrapper).
-To add a command, add it to `commandSpecs` and to `Control.run`.
+To add a command, add it to `commandSpecs` and to `Control.run` (or answer it locally in `CLI.run`, like `help`, `version` and `doctor`).
+
+The `setradio://` URL scheme (`toggle`, `play`, `pause`, `skip`, `ban`, `love`, `fwd`, `back`, `next?url=`, `seed?url=`) has no `quit` on purpose: any web page can open it.
