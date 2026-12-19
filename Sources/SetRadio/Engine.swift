@@ -155,7 +155,7 @@ final class Engine {
         state.pool[id] = nil
         state.loved.removeAll { $0 == id }
         state.finished.removeAll { $0 == id }
-        try? FileManager.default.removeItem(at: Paths.audio(id))
+        Paths.drop(id)
         log("banned \(title(id))")
         save(); onChange?(); kick()
     }
@@ -169,7 +169,7 @@ final class Engine {
     func remove(_ id: String) -> Bool {
         guard state.queue.contains(id) else { return false }
         state.queue.removeAll { $0 == id }
-        try? FileManager.default.removeItem(at: Paths.audio(id))
+        Paths.drop(id)
         save(); onChange?(); kick()
         return true
     }
@@ -198,8 +198,8 @@ final class Engine {
         if let d = try? JSONEncoder.pretty.encode(config) { try? d.write(to: Paths.config, options: .atomic) }
     }
 
-    func save() {
-        pruneTracks()
+    func save(prune: Bool = true) {
+        if prune { pruneTracks() }
         if let d = try? JSONEncoder.iso.encode(state) { try? d.write(to: Paths.state, options: .atomic) }
     }
 
@@ -208,7 +208,7 @@ final class Engine {
         // Drop queue entries whose file or metadata is gone (can't show or count them).
         let tracks = state.tracks
         state.queue.removeAll { !FileManager.default.fileExists(atPath: Paths.audio($0).path) || tracks[$0] == nil }
-        let keep = Set(state.queue + [state.current].compactMap { $0 })
+        let keep = Set(state.queue + [state.current, lastPlayed].compactMap { $0 })
         let files = (try? FileManager.default.contentsOfDirectory(at: Paths.cache, includingPropertiesForKeys: nil)) ?? []
         for f in files {
             let id = f.lastPathComponent.components(separatedBy: ".").first ?? ""
@@ -248,6 +248,14 @@ final class Engine {
         return nil
     }
 
+    /// The most recent finished/skipped set, kept on disk (one file) so the previous-track command can undo a skip.
+    private(set) var lastPlayed: String?
+    func dropLastPlayed() { if let l = lastPlayed { Paths.drop(l); lastPlayed = nil } }
+    func takeLastPlayed() -> String? {
+        guard let l = lastPlayed, FileManager.default.fileExists(atPath: Paths.audio(l).path) else { return nil }
+        lastPlayed = nil; return l
+    }
+
     func markPlayed(_ id: String, finished: Bool, ban: Bool) {
         state.history.append(id)
         if ban {
@@ -259,7 +267,7 @@ final class Engine {
         } else if finished {
             state.finished.append(id)
         }
-        try? FileManager.default.removeItem(at: Paths.audio(id))
+        if ban { Paths.drop(id) } else { dropLastPlayed(); lastPlayed = id }
         save()
         kick()
     }
@@ -549,7 +557,7 @@ final class Engine {
         if cachedHours >= config.maxCachedHours { filling = false }
     }
 
-    private func setActivity(_ s: String) {
+    func setActivity(_ s: String) {
         guard s != activity else { return }
         activity = s
         onChange?()
