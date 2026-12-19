@@ -111,7 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if let t = player.currentTrack {
-            menu.addItem(info(String(t.title.prefix(70))))
+            let head = info(String(t.title.prefix(70)))
+            head.image = player.artwork.map(Self.rounded)
+            menu.addItem(head)
             menu.addItem(info("\(fmtDuration(player.elapsed)) / \(fmtDuration(t.duration))\(t.channel.map { " · \($0)" } ?? "")"))
         } else {
             menu.addItem(info(player.waitingToPlay ? "Downloading the first set…" : "Nothing loaded yet"))
@@ -153,6 +155,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(item("Help & CLI…", #selector(openHelp), ""))
         menu.addItem(info(Doctor.versionLine()))
         menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
+    }
+
+    /// Small rounded thumbnail for the now-playing line.
+    private static func rounded(_ img: NSImage) -> NSImage {
+        let size = NSSize(width: 40, height: 30)
+        return NSImage(size: size, flipped: false) { r in
+            NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).addClip()
+            img.draw(in: r)
+            return true
+        }
     }
 
     private func info(_ s: String) -> NSMenuItem {

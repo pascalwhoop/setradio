@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import MediaPlayer
+import CoreAudio
 
 /// Plays cached sets back to back, resumes mid-set, and answers media keys / Control Center.
 @MainActor
@@ -13,6 +14,18 @@ final class Player {
     /// Set while a resume-seek is in flight, so we never save position 0 over the real one.
     private var pendingSeek: Double?
     var onChange: (() -> Void)?
+    /// What the user wants (play pressed, not paused since). Used to decide whether to continue after a failed item.
+    private var wantPlay = false
+    private var failStreak = 0
+    private var statusObs: NSKeyValueObservation?
+    /// state.json is rewritten at most this often while playing (and on pause, skip, sleep, quit).
+    private var lastPersist = Date.distantPast
+    private let persistEvery: TimeInterval = 60
+    private var headphonesActive = false
+    /// Thumbnail of the current set (menu + Now Playing).
+    private(set) var artwork: NSImage?
+    private var artworkID: String?
+    private let session = URLSession(configuration: .ephemeral)
 
     init(engine: Engine) {
         self.engine = engine
@@ -21,8 +34,20 @@ final class Player {
             MainActor.assumeIsolated { self?.advance(finished: true) }
         }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.savePosition() }
+            MainActor.assumeIsolated { self?.tick() }
         }
+        NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] n in
+            let item = n.object as? AVPlayerItem
+            MainActor.assumeIsolated { self?.itemFailed(item, n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey]) }
+        }
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.willSleep() }
+        }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didWake() }
+        }
+        watchOutputDevice()
         setupRemoteCommands()
         _ = load(autoplay: false) // resume where we left off, paused
     }
@@ -43,6 +68,7 @@ final class Player {
     func setMuted(_ m: Bool) { player.isMuted = m }
 
     func play() {
+        wantPlay = true; failStreak = 0
         if player.currentItem == nil && !load(autoplay: true) {
             waitingToPlay = true
             engine.kick()
@@ -54,6 +80,7 @@ final class Player {
     }
 
     func pause() {
+        wantPlay = false
         waitingToPlay = false
         player.pause()
         savePosition()
@@ -81,14 +108,27 @@ final class Player {
         advance(finished: false, forcePlay: true)
     }
 
+    /// Undo a skip: back to the last finished/skipped set if its file is still cached. The current set goes back to the queue head.
+    func previous() {
+        guard let p = engine.takeLastPlayed() else { return }
+        let wasPlaying = isPlaying || waitingToPlay
+        if let cur = engine.state.current { engine.state.queue.insert(cur, at: 0) }
+        player.replaceCurrentItem(with: nil)
+        engine.state.current = p; engine.state.position = 0
+        wantPlay = wasPlaying
+        if load(autoplay: wasPlaying), wasPlaying { player.play() }
+        changed()
+    }
+
     /// Engine downloaded something; start if the user was waiting.
     func queueChanged() {
-        if waitingToPlay, load(autoplay: true) { waitingToPlay = false; player.play() }
+        if waitingToPlay, load(autoplay: true) { waitingToPlay = false; wantPlay = true; player.play() }
         changed()
     }
 
     private func advance(finished: Bool, ban: Bool = false, forcePlay: Bool = false) {
-        let wasPlaying = isPlaying || waitingToPlay || forcePlay || finished
+        let wasPlaying = isPlaying || waitingToPlay || forcePlay || finished || (wantPlay && player.currentItem == nil)
+        wantPlay = wasPlaying
         if let cur = engine.state.current {
             let dur = engine.state.tracks[cur]?.duration ?? 0
             let mostlyHeard = dur > 0 && elapsed / dur >= 0.8
@@ -121,6 +161,11 @@ final class Player {
         guard let id else { engine.save(); return false }
         let item = AVPlayerItem(url: Paths.audio(id))
         player.replaceCurrentItem(with: item)
+        statusObs = item.observe(\.status) { [weak self] it, _ in
+            guard it.status == .failed else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemFailed(it, it.error) } }
+        }
+        loadArtwork(id)
         let pos = engine.state.position
         pendingSeek = nil
         if pos > 1 {
@@ -134,12 +179,129 @@ final class Player {
         return true
     }
 
+    /// Periodic: keep the position in memory, hit the disk at most once a minute.
+    private func tick() {
+        if isPlaying && elapsed > 3 { failStreak = 0 }
+        guard engine.state.current != nil, player.currentItem != nil else { return }
+        engine.state.position = elapsed
+        if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
+        if Date().timeIntervalSince(lastPersist) >= persistEvery { persist() }
+        updateNowPlaying()
+    }
+
+    private func persist() {
+        lastPersist = Date()
+        engine.save(prune: false)
+    }
+
+    /// Persist now (pause, skip, sleep, quit).
     func savePosition() {
         guard engine.state.current != nil, player.currentItem != nil else { return }
         engine.state.position = elapsed
         if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
-        engine.save()
+        persist()
         updateNowPlaying()
+    }
+
+    // MARK: failures
+
+    /// A broken file (corrupt or partial m4a): log, delete it, go to the next set. Gives up after 3 in a row.
+    private func itemFailed(_ item: AVPlayerItem?, _ err: Any?) {
+        guard let item, item === player.currentItem, let id = engine.state.current else { return }
+        log("playback failed for \(engine.title(id)): \(String(describing: err ?? item.error)); dropping it")
+        statusObs = nil
+        player.replaceCurrentItem(with: nil)
+        engine.state.current = nil; engine.state.position = 0
+        Paths.drop(id)
+        failStreak += 1
+        if failStreak >= 3 {
+            log("3 sets in a row failed to play; stopping")
+            wantPlay = false; waitingToPlay = false
+            engine.setActivity("Playback failed 3 times in a row: see the log")
+            engine.save()
+            changed(); engine.kick()
+            return
+        }
+        if load(autoplay: wantPlay) { if wantPlay { player.play() } } else if wantPlay { waitingToPlay = true }
+        engine.kick()
+        changed()
+    }
+
+    // MARK: sleep & wake
+
+    private func willSleep() {
+        log("system sleeping: saving position")
+        if isPlaying || waitingToPlay { pause() } else { savePosition() }
+    }
+
+    /// Stay paused after wake (never surprise-play); re-sync Now Playing and recover a broken item.
+    private func didWake() {
+        if player.rate > 0 && !wantPlay { player.pause() }
+        if let item = player.currentItem, item.status == .failed { itemFailed(item, item.error) }
+        else if player.currentItem == nil && engine.state.current != nil { _ = load(autoplay: false) }
+        changed()
+    }
+
+    // MARK: output device
+
+    private func watchOutputDevice() {
+        headphonesActive = Self.isHeadphones(Self.defaultOutput())
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.outputChanged() }
+        }
+    }
+
+    /// Headphones/AirPods gone (to speakers, HDMI, ...): pause like Apple's apps do. Never auto-resume.
+    private func outputChanged() {
+        let now = Self.isHeadphones(Self.defaultOutput())
+        let was = headphonesActive
+        headphonesActive = now
+        log("output device changed (headphones \(was) -> \(now))")
+        if was && !now && (isPlaying || waitingToPlay) { log("headphones gone: pausing"); pause() }
+    }
+
+    private static func defaultOutput() -> AudioObjectID {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var dev = AudioObjectID(kAudioObjectUnknown); var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
+        return dev
+    }
+
+    /// Bluetooth output (AirPods etc.) or the built-in jack/headphone data source.
+    private static func isHeadphones(_ dev: AudioObjectID) -> Bool {
+        guard dev != kAudioObjectUnknown else { return false }
+        func u32(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32? {
+            var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+            var v: UInt32 = 0; var size = UInt32(4)
+            return AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &v) == noErr ? v : nil
+        }
+        let t = u32(kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal)
+        if t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE { return true }
+        return t == kAudioDeviceTransportTypeBuiltIn && u32(kAudioDevicePropertyDataSource, kAudioDevicePropertyScopeOutput) == 0x6864706E // 'hdpn'
+    }
+
+    // MARK: artwork
+
+    /// YouTube thumbnail, cached next to the audio as <id>.jpg (removed with it).
+    private func loadArtwork(_ id: String) {
+        artworkID = id; artwork = nil
+        if let img = NSImage(contentsOf: Paths.art(id)) { artwork = img; return }
+        Task { [session] in
+            for q in ["hqdefault", "mqdefault"] {
+                guard let url = URL(string: "https://i.ytimg.com/vi/\(id)/\(q).jpg"),
+                      let (data, resp) = try? await session.data(from: url),
+                      (resp as? HTTPURLResponse)?.statusCode == 200, let img = NSImage(data: data) else { continue }
+                guard self.artworkID == id, self.engine.state.current == id else { return }
+                try? data.write(to: Paths.art(id), options: .atomic)
+                self.artwork = img
+                self.changed()
+                return
+            }
+            log("no thumbnail for \(id)")
+        }
     }
 
     private func changed() {
@@ -162,6 +324,7 @@ final class Player {
         on(c.pauseCommand) { [weak self] in log("remote: pause"); self?.pause() }
         on(c.togglePlayPauseCommand) { [weak self] in log("remote: toggle"); self?.toggle() }
         on(c.nextTrackCommand) { [weak self] in log("remote: skip"); self?.skip() }
+        on(c.previousTrackCommand) { [weak self] in log("remote: previous"); self?.previous() }
         c.previousTrackCommand.isEnabled = false
         c.changePlaybackPositionCommand.isEnabled = true
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
@@ -185,13 +348,18 @@ final class Player {
             center.playbackState = .stopped
             return
         }
-        center.nowPlayingInfo = [
+        MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled = engine.lastPlayed != nil
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: t.title,
             MPMediaItemPropertyArtist: t.channel ?? "SetRadio",
             MPMediaItemPropertyPlaybackDuration: t.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
+        if let img = artwork, artworkID == currentID {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+        }
+        center.nowPlayingInfo = info
         center.playbackState = isPlaying ? .playing : .paused
     }
 }

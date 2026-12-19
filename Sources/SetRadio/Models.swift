@@ -157,6 +157,12 @@ enum Paths {
     static let log = home.appendingPathComponent("log.txt")
 
     static func audio(_ id: String) -> URL { cache.appendingPathComponent("\(id).m4a") }
+    static func art(_ id: String) -> URL { cache.appendingPathComponent("\(id).jpg") }
+    /// Removes a set's cached audio and artwork.
+    static func drop(_ id: String) {
+        try? FileManager.default.removeItem(at: audio(id))
+        try? FileManager.default.removeItem(at: art(id))
+    }
 }
 
 private let logStamp = ISO8601DateFormatter()
