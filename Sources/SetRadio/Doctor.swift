@@ -178,7 +178,7 @@ enum Doctor {
             add("login", .ok, "anonymous recommendations (cookiesFromBrowser is not set)")
             if c.markWatched { add("markWatched", .warn, "on, but it needs cookiesFromBrowser", fix: "setradio login <browser>") }
         }
-        if let h = status?["upNextHealth"] { add("up next health", .ok, Render.value(h)) }
+        if let h = status?["up_next"] as? String { add("up next", h == "ok" ? .ok : .warn, h, fix: h == "ok" ? nil : "YouTube may have changed its page: update yt-dlp/SetRadio, or open a \"YouTube changed\" issue") }
 
         // Up Next probe
         if status != nil {

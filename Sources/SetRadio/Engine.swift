@@ -1,12 +1,24 @@
 import Foundation
+import Network
 
 /// Keeps N hours of sets downloaded ahead, picked from YouTube mixes of your seeds.
 @MainActor
 final class Engine {
     private(set) var config = Config()
     var state = State()
+    private var rawActivity = "Idle"
+    /// A broken config.json or state.json, shown instead of the activity until it is fixed.
+    private var configError: String?
+    private var stateWarning: String?
     /// Human-readable activity line for the menu.
-    private(set) var activity = "Idle"
+    var activity: String {
+        if let e = configError { return "WARNING config.json not applied, using defaults and not saving: \(e)" }
+        if let w = stateWarning { return "WARNING \(w)" }
+        return rawActivity
+    }
+    private var configSnapshot: [String: Any] = [:]
+    private var configMtime: Date?
+    private var configLoadedOnce = false
     /// Called after anything visible changes (queue grew, status changed).
     var onChange: (() -> Void)?
 
@@ -15,19 +27,65 @@ final class Engine {
     private var inFlight: Set<String> = []
     private var filling = true
     private var lastFetchFailure: Date?
-    /// After a 403 (YouTube throttling), pause downloads until this time.
+    /// After repeated failures (or a 403 / bot check), pause downloads until this time.
     private var downloadPausedUntil: Date?
-    private var failures: [String: Int] = [:]
+    private var pauseReason = ""
+    /// Transient failures in a row across any videos; 3 trigger a pause. Reset by any success.
+    private var consecutiveFailures = 0
+    /// Number of pauses since the last success: 2, 4, 8... min, capped at 30.
+    private var backoffStep = 0
+    private let pathMonitor = NWPathMonitor()
+    private var online = true
     /// Artists already searched for sets, so the fallback doesn't repeat itself.
     private var searchedArtists: [String: Date] = [:]
 
     init() {
         try? FileManager.default.createDirectory(at: Paths.cache, withIntermediateDirectories: true)
         loadConfig()
-        if let d = try? Data(contentsOf: Paths.state) {
-            do { state = try JSONDecoder.iso.decode(State.self, from: d) } catch { log("state.json unreadable, starting fresh: \(error)") }
+        let loaded = loadState()
+        if loaded { cleanupCache() }
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self, self.online != (path.status == .satisfied) else { return }
+                self.online = path.status == .satisfied
+                log(self.online ? "network is back" : "network is offline")
+                if self.online { self.kick() } else { self.setActivity("Offline") }
+            }
         }
-        cleanupCache()
+        pathMonitor.start(queue: DispatchQueue(label: "setradio.path"))
+    }
+
+    /// Reads state.json. A file that fails to decode is moved aside (never overwritten) and the cache is left alone.
+    /// A good load refreshes state.json.bak. Returns false when the state is not trustworthy (cache must not be cleaned).
+    private func loadState() -> Bool {
+        guard let d = try? Data(contentsOf: Paths.state) else { return true }
+        do {
+            state = try JSONDecoder.iso.decode(State.self, from: d)
+            let bak = Paths.state.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: bak)
+            try? FileManager.default.copyItem(at: Paths.state, to: bak)
+            return true
+        } catch {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let moved = Paths.home.appendingPathComponent("state.broken-\(stamp).json")
+            try? FileManager.default.moveItem(at: Paths.state, to: moved)
+            stateWarning = "state.json was unreadable and is kept as \(moved.lastPathComponent); starting empty (restore state.json.bak to recover)"
+            log("!!! state.json unreadable (\(Engine.describe(error))). Kept as \(moved.path). Cache cleanup skipped. state.json.bak has the last good copy.")
+            return false
+        }
+    }
+
+    /// "minQuality: expected Double" instead of Swift's multi-line DecodingError dump.
+    nonisolated static func describe(_ error: Error) -> String {
+        guard let e = error as? DecodingError else { return "\(error)" }
+        func path(_ c: DecodingError.Context) -> String { c.codingPath.map(\.stringValue).joined(separator: ".") }
+        switch e {
+        case let .typeMismatch(t, c): return "\(path(c)): expected \(t)"
+        case let .valueNotFound(t, c): return "\(path(c)): missing \(t)"
+        case let .keyNotFound(k, _): return "missing key \(k.stringValue)"
+        case let .dataCorrupted(c): return c.codingPath.isEmpty ? "not valid JSON (\(c.debugDescription))" : "\(path(c)): \(c.debugDescription)"
+        @unknown default: return "\(e)"
+        }
     }
 
     var yt: YT { YT(exe: ytdlpExe) }
@@ -54,6 +112,13 @@ final class Engine {
     private var cookieBrowser: String?
     private var cookieFetchedAt: Date?
     /// For `status`: "personal (brave)", "anonymous", or why cookies failed.
+    /// Whether the Up Next page still parses. `mixOnly` = YouTube probably changed the page; only the Mix feeds the pool.
+    enum UpNextHealth: CustomStringConvertible {
+        case ok, mixOnly(String)
+        var description: String { if case let .mixOnly(r) = self { return "Mix only (\(r))" } else { return "ok" } }
+        var isOK: Bool { if case .ok = self { return true } else { return false } }
+    }
+    private(set) var upNextHealth = UpNextHealth.ok
     private(set) var recommendationMode = "not checked yet (cookies are read at the next refill; run `setradio upnext` to check now)"
 
     /// Forget the cached cookies (or the cached failure): the next Up Next fetch reads them again.
@@ -82,7 +147,7 @@ final class Engine {
 
     /// What went wrong reading a browser's cookies, and the fix, in the user's words.
     static func cookieHint(browser: String, error: Error) -> String {
-        let e = "\(error)", name = browser.split(separator: ":").first.map(String.init) ?? browser
+        let e = "\(error)", name = (try? CookieSpec.parse(browser))?.name ?? browser
         let app = ["brave": "Brave Browser", "chrome": "Google Chrome", "chromium": "Chromium", "edge": "Microsoft Edge",
                    "firefox": "Firefox", "opera": "Opera", "safari": "Safari", "vivaldi": "Vivaldi"][name.lowercased()] ?? name
         if e.contains("could not find") || e.contains("Operation not permitted") {
@@ -117,20 +182,60 @@ final class Engine {
 
     // MARK: persistence
 
+    private static func mtime(_ u: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
+    }
+
+    private func jsonDict(_ c: Config) -> [String: Any] {
+        ((try? JSONEncoder.pretty.encode(c)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+    }
+
+    /// Reads config.json. If it does not decode, the file stays untouched, defaults are used in memory
+    /// and saveConfig refuses to write until the file loads again (it is re-checked every tick).
     func loadConfig() {
-        if let d = try? Data(contentsOf: Paths.config) {
-            do { config = try JSONDecoder.iso.decode(Config.self, from: d) } catch { log("config.json invalid, using defaults: \(error)") }
-            if config.version < Config.currentVersion {
-                config.migrate()
-                saveConfig()
-                log("config upgraded to v\(Config.currentVersion)")
-            }
-        } else {
+        guard let d = try? Data(contentsOf: Paths.config) else {
+            configError = nil
             saveConfig() // write defaults so the user has something to edit
+            return
         }
+        configMtime = Engine.mtime(Paths.config)
+        let before = config.cookiesFromBrowser
+        do {
+            config = try JSONDecoder.iso.decode(Config.self, from: d)
+            if configError != nil { log("config.json is valid again") }
+            configError = nil
+            configLoadedOnce = true
+            if config.cookiesFromBrowser != before { cookieFetchedAt = nil }
+        } catch {
+            configError = Engine.describe(error)
+            if !configLoadedOnce { config = Config() } // a typo made while running keeps the settings in use
+            log("!!! config.json invalid (\(configError!)); \(configLoadedOnce ? "keeping the previous settings" : "using defaults in memory"), not touching the file")
+            onChange?()
+            return
+        }
+        configSnapshot = jsonDict(config)
+        if config.version < Config.currentVersion {
+            config.migrate()
+            saveConfig()
+            log("config upgraded to v\(Config.currentVersion)")
+        }
+        onChange?()
+    }
+
+    /// Edits made to config.json by hand while the app runs apply at the next tick.
+    func reloadConfigIfChanged() {
+        if Engine.mtime(Paths.config) != configMtime { loadConfig() }
+    }
+
+    /// Quit: stop child yt-dlp processes (they would keep writing after we are gone) and save.
+    func shutdown() {
+        YT.terminateAll()
+        save()
     }
 
     func setConfigForTesting(_ c: Config) { config = c }
+    /// Why config.json can't be saved right now (it doesn't decode), or nil.
+    var configProblem: String? { reloadConfigIfChanged(); return configError }
 
     /// Apply a new config immediately (used by the CLI) and persist it.
     func updateConfig(_ c: Config) {
@@ -189,8 +294,31 @@ final class Engine {
 
     func score(_ id: String) -> Double? { state.pool[id] }
 
+    /// Three-way merge: only keys changed in memory since the last load/save are written over what is
+    /// on disk now, so hand edits made in between survive. Never writes over a file that does not decode.
     func saveConfig() {
-        if let d = try? JSONEncoder.pretty.encode(config) { try? d.write(to: Paths.config, options: .atomic) }
+        guard configError == nil else { log("config.json has an error; not saving (\(configError!))"); return }
+        let mine = jsonDict(config)
+        var merged = mine
+        if let d = try? Data(contentsOf: Paths.config) {
+            guard let disk = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  (try? JSONDecoder.iso.decode(Config.self, from: d)) != nil else {
+                configError = "config.json changed and no longer parses; not overwriting it"
+                log("!!! \(configError!)")
+                return
+            }
+            merged = disk
+            for k in Set(mine.keys).union(configSnapshot.keys) {
+                let m = mine[k] as? NSObject, b = configSnapshot[k] as? NSObject
+                if m == b { continue }
+                if let m { merged[k] = m } else { merged.removeValue(forKey: k) }
+            }
+        }
+        guard let out = try? JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
+        do { try out.write(to: Paths.config, options: .atomic) } catch { log("saving config.json failed: \(error)"); return }
+        if let c = try? JSONDecoder.iso.decode(Config.self, from: out) { config = c }
+        configSnapshot = jsonDict(config)
+        configMtime = Engine.mtime(Paths.config)
     }
 
     func save() {
@@ -272,11 +400,12 @@ final class Engine {
         if let t = markRetryAfter[id], Date() < t { return }
         guard config.markWatched, let browser = config.cookiesFromBrowser, !browser.isEmpty else { return }
         guard !(state.watchedMarked ?? []).contains(id), !state.banned.contains(id) else { return }
+        guard let spec = try? CookieSpec.parse(browser) else { log("mark watched skipped: invalid cookiesFromBrowser \"\(browser)\""); return }
         state.watchedMarked = (state.watchedMarked ?? []) + [id]
         let exe = ytdlpExe, name = title(id)
         Task {
             let args = ["--no-update", "--no-warnings", "--skip-download", "--mark-watched",
-                        "--cookies-from-browser", browser, "https://www.youtube.com/watch?v=\(id)"]
+                        "--cookies-from-browser", spec.cli, "https://www.youtube.com/watch?v=\(id)"]
             do {
                 let (_, err, code) = try await YT.runProcess(exe, args)
                 if code == 0 { log("marked watched on YouTube: \(name)") }
@@ -358,7 +487,12 @@ final class Engine {
             return "Up next: \(title(id))"
         } catch {
             log("pick failed \(id): \(error)")
-            return "Couldn't fetch that video"
+            let (kind, reason) = YT.classify(error)
+            switch kind {
+            case .permanent: return "Can't fetch that video: \(reason)"
+            case .botCheck, .throttled: return "YouTube is blocking downloads right now: \(reason)"
+            case .transient: return "Couldn't fetch that video: \(reason)"
+            }
         }
     }
 
@@ -395,9 +529,9 @@ final class Engine {
                 picks = Array(found.filter { !ex2.contains($0.id) }.prefix(count))
                 log("steer \(title(seed)) via artists: promoting \(picks.map { $0.title.prefix(40) })")
             }
+            // Claim every pick before the first download, or tick() could grab pick 2 while pick 1 downloads.
+            for t in picks { state.pool[t.id] = nil; inFlight.insert(t.id) }
             for t in picks {
-                state.pool[t.id] = nil
-                inFlight.insert(t.id)
                 do {
                     _ = try await yt.downloadAudio(t.id)
                     if !state.banned.contains(t.id) { insertAfterPicks(t.id); promoted.append(t) }
@@ -489,10 +623,12 @@ final class Engine {
     func kick() { Task { await tick() } }
 
     func tick() async {
+        reloadConfigIfChanged()
         guard !busy else { return }
         busy = true
-        defer { busy = false; setActivity(cachedHours >= config.minCachedHours ? "Idle" : activity) }
+        defer { busy = false; if online { setActivity(cachedHours >= config.minCachedHours ? "Idle" : rawActivity) } }
 
+        if !online { setActivity("Offline"); return }
         if let problem = dependencyProblem() {
             setActivity("Setup needed: \(problem)")
             return
@@ -501,8 +637,9 @@ final class Engine {
 
         if !filling && cachedHours < config.minCachedHours { filling = true }
         while filling && cachedHours < config.maxCachedHours {
+            if !online { setActivity("Offline"); return }
             if let until = downloadPausedUntil, Date() < until {
-                setActivity("YouTube is throttling; resuming downloads soon")
+                setActivity("Downloads paused until \(until.formatted(date: .omitted, time: .shortened)): \(pauseReason)")
                 return
             }
             if eligiblePool().count < 10 { await refillPool() }
@@ -517,6 +654,7 @@ final class Engine {
             setActivity("Downloading \(t?.title.prefix(40) ?? Substring(next))…")
             do {
                 _ = try await yt.downloadAudio(next)
+                consecutiveFailures = 0; backoffStep = 0; downloadPausedUntil = nil
                 if state.banned.contains(next) {
                     try? FileManager.default.removeItem(at: Paths.audio(next))
                 } else {
@@ -524,29 +662,41 @@ final class Engine {
                     log(String(format: "cached %@ (%.1fh ready)", t?.title ?? next, cachedHours))
                 }
             } catch {
-                let n = (failures[next] ?? 0) + 1
-                failures[next] = n
-                log("download failed (\(n)/3) \(next): \(error)")
-                if n >= 3 {
-                    state.banned.insert(next) // dead, private or region-blocked: stop trying
+                let (kind, reason) = YT.classify(error)
+                log("download failed (\(kind)) \(next): \(error)")
+                if kind == .permanent {
+                    state.banned.insert(next) // gone for good: stop trying
+                    log("banned \(t?.title ?? next): \(reason)")
                 } else {
-                    state.pool[next] = (t.map { _ in 0.5 }) ?? 0.5 // retry later, low priority
-                }
-                if "\(error)".contains("403") {
-                    downloadPausedUntil = Date().addingTimeInterval(600)
-                    log("got 403, pausing downloads for 10 min")
+                    state.pool[next] = 0.5 // retry later, low priority; never banned for this
+                    consecutiveFailures += 1
+                    if kind == .botCheck { pause(60 * 60, reason) }
+                    else if kind == .throttled { pause(10 * 60, reason) }
+                    else if consecutiveFailures >= 3 {
+                        pause(min(30, 2 * pow(2, Double(backoffStep))) * 60, reason)
+                        backoffStep += 1
+                    }
                 }
             }
             save()
             onChange?()
+            if downloadPausedUntil.map({ Date() < $0 }) ?? false { continue }
             try? await Task.sleep(for: .seconds(3))
         }
         if cachedHours >= config.maxCachedHours { filling = false }
     }
 
+    private func pause(_ seconds: TimeInterval, _ reason: String) {
+        downloadPausedUntil = Date().addingTimeInterval(seconds)
+        pauseReason = reason
+        consecutiveFailures = 0
+        log("pausing downloads for \(Int(seconds / 60)) min: \(reason)")
+        setActivity("Downloads paused for \(Int(seconds / 60)) min: \(reason)")
+    }
+
     private func setActivity(_ s: String) {
-        guard s != activity else { return }
-        activity = s
+        guard s != rawActivity else { return }
+        rawActivity = s
         onChange?()
     }
 
@@ -722,6 +872,8 @@ final class Engine {
             let cookies = await personalCookies()
             let (auto, items, signedIn) = try await YT.upNext(for: seed, cookieHeader: cookies)
             upNextOK = true
+            if !upNextHealth.isOK { log("Up Next parses again") }
+            upNextHealth = .ok
             if cookies != nil && !signedIn {
                 recommendationMode = "anonymous (cookies sent but YouTube says signed out)"
                 cookieFetchedAt = nil // re-read next time
@@ -732,6 +884,7 @@ final class Engine {
             log("up next of \(title(seed))\(signedIn ? " (signed in)" : ""): \(items.count) videos, \(r.sets.count) sets pass")
         } catch {
             log("up next failed for \(seed): \(error)")
+            if case .layout = error as? YTError { upNextHealth = .mixOnly("YouTube page changed?") }
         }
         if r.sets.count < 3 {
             do {

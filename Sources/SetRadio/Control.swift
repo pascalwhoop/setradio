@@ -45,7 +45,7 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "move", args: "<id> <index>", help: "Reorder the queue (0 = next up)."),
     .init(name: "seek", args: "<seconds>", help: "Seek to an absolute position in the current set."),
     .init(name: "jump", args: "<±seconds>", help: "Seek relative to the current position."),
-    .init(name: "login", args: "[browser[:profile]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). --check tests without switching."),
+    .init(name: "login", args: "[browser[+keyring][:profile][::container]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). --check tests without switching."),
     .init(name: "logout", args: "", help: "Back to anonymous recommendations (stops reading browser cookies)."),
     .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string). Not settable here: cookiesFromBrowser (use login/logout), ytdlpPath, markWatched (edit config.json)."),
     .init(name: "refill", args: "", help: "Run the cache/refill loop now."),
@@ -114,6 +114,7 @@ final class Control {
             "queue_count": engine.state.queue.count,
             "activity": engine.activity,
             "recommendations": engine.recommendationMode,
+            "up_next": engine.upNextHealth.description,
             "data_dir": Paths.home.path,
         ]
         if let id = player.currentID {
@@ -256,11 +257,13 @@ final class Control {
             let r = await engine.checkLogin(browser)
             guard r.ok else { throw Failure(message: r.message) }
             if !a.contains("--check") {
+                if let e = engine.configProblem { throw Failure(message: "config.json has an error, so nothing was saved. Fix it first (setradio doctor): \(e)") }
                 var c = engine.config; c.cookiesFromBrowser = browser
                 engine.updateConfig(c); engine.retryCookies()
             }
             return ["browser": browser, "cookies": r.cookies, "switched": !a.contains("--check"), "message": r.message]
         case "logout":
+            if let e = engine.configProblem { throw Failure(message: "config.json has an error, so nothing was saved. Fix it first (setradio doctor): \(e)") }
             var c = engine.config; c.cookiesFromBrowser = nil
             engine.updateConfig(c); engine.retryCookies()
             return ["message": "Recommendations are anonymous now. Nothing is read from your browser."]
@@ -271,7 +274,7 @@ final class Control {
         case "log":
             return logTail(min(max(limit(a, 0, 50), 1), 5000))
         case "quit":
-            player.savePosition(); engine.save()
+            player.savePosition(); engine.shutdown()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { unlink(ControlPaths.socket) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp?.terminate(nil); exit(0) }
             return ["quitting": true]
@@ -301,6 +304,7 @@ final class Control {
         let value: Any = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed)) ?? raw
         dict[key] = value
         let newData = try JSONSerialization.data(withJSONObject: dict)
+        if let e = engine.configProblem { throw Failure(message: "config.json has an error, so nothing was saved. Fix it first (setradio doctor): \(e)") }
         do {
             engine.updateConfig(try JSONDecoder.iso.decode(Config.self, from: newData))
         } catch {
@@ -535,6 +539,7 @@ enum Render {
         let hours = r["cached_hours"].map { "\($0)" } ?? "?"
         out.append("  \(hours)h cached · \(r["queue_count"] ?? 0) sets queued · \(r["activity"] ?? "")")
         if let m = r["recommendations"] as? String { out.append("  recommendations: \(m)") }
+        if let u = r["up_next"] as? String, u != "ok" { out.append("  recommendations: \(u)") }
         return out.joined(separator: "\n")
     }
 

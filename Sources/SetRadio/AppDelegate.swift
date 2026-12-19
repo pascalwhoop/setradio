@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func applicationWillTerminate(_ note: Notification) {
         unlink(ControlPaths.socket)
         player.savePosition()
-        engine.save()
+        engine.shutdown()
     }
 
     @objc private func clicked() {
@@ -204,9 +204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     @objc private func openSettings() {
-        engine.saveConfig()
+        if !FileManager.default.fileExists(atPath: Paths.config.path) { engine.saveConfig() } // never rewrite an existing file
         openInEditor(Paths.config)
-        flash = "Save the file, then restart SetRadio to apply"
+        flash = "Settings apply within a minute of saving the file"
     }
 
     /// Zed, then Cursor, then VS Code, then nvim in Ghostty; else `open -t` (TextEdit or your default text editor).

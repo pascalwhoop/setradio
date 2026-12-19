@@ -23,7 +23,7 @@ Unix socket that only this user can open (`control.sock` in the data folder, `~/
 | Command | Purpose |
 |---|---|
 | `version` / `doctor` | app version and build / health checks with fixes (both answered locally; `doctor` exits 1 on a failed check) |
-| `status` | playing, current set (id, title, position_s, duration_s, loved), cached_hours, queue_count, activity, recommendations (`personal (brave)`, `anonymous (...)`, or `Mix only ...` when YouTube's Up next could not be read), upNextHealth |
+| `status` | playing, current set (id, title, position_s, duration_s, loved), cached_hours, queue_count, activity, recommendations (`personal (brave)`, `anonymous (...)`, or `Mix only ...` when YouTube's Up next could not be read), up_next (`ok` or `mix only (...)`) |
 | `queue [n]` / `history [n]` | the downloaded queue in order / recent plays with flags |
 | `candidates [n]` | next sets to download, best first: rank and quality (`q+5`) |
 | `filtered [n]` | recommendations the filters dropped, with the reason |
@@ -39,7 +39,7 @@ Unix socket that only this user can open (`control.sock` in the data folder, `~/
 | `ban [id]` / `unban <id>` | never play or seed from it (default: the current set, which also skips) |
 | `remove <id>` / `move <id> <index>` | curate the queue (0 = next up) |
 | `search <query>` | YouTube search filtered to sets. Does not queue anything. |
-| `login [browser[:profile]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first) / back to anonymous |
+| `login [browser[+keyring][:profile][::container]] [--check]` / `logout` | personal recommendations from a browser's YouTube login (checks it is signed in first) / back to anonymous |
 | `config [key [json]]` | read config, or set a key live (for example `config maxCachedHours 12`). `cookiesFromBrowser`, `ytdlpPath` and `markWatched` can be read but not set here: use `login`/`logout`, or edit `config.json` |
 | `refill` / `log [n]` / `quit` | run the cache loop now / tail the log (`log.txt` is rotated at 5 MB; one `.1` is kept) / save and quit |
 
