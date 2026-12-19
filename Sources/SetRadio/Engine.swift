@@ -121,12 +121,7 @@ final class Engine {
         if let d = try? Data(contentsOf: Paths.config) {
             do { config = try JSONDecoder.iso.decode(Config.self, from: d) } catch { log("config.json invalid, using defaults: \(error)") }
             if config.version < Config.currentVersion {
-                if config.version < 2 { config.denyWords += Config.v2DenyWords.filter { !config.denyWords.contains($0) } }
-                if config.version < 3 {
-                    config.denyWords += Config.v3DenyWords.filter { !config.denyWords.contains($0) }
-                    if config.minQuality == 1 { config.minQuality = 2 } // old default -> stricter default
-                }
-                config.version = Config.currentVersion
+                config.migrate()
                 saveConfig()
                 log("config upgraded to v\(Config.currentVersion)")
             }
@@ -593,7 +588,7 @@ final class Engine {
         guard t.duration >= config.minSetMinutes * 60, t.duration <= config.maxSetMinutes * 60 else {
             return t.duration == 0 ? "unknown length (live stream?)" : "length \(fmtDuration(t.duration)) outside \(Int(config.minSetMinutes))-\(Int(config.maxSetMinutes)) min"
         }
-        if let w = Engine.denyHit(t.title + " · " + (t.channel ?? ""), config.denyWords) { return "deny word \"\(w)\"" }
+        if let w = Quality.denyHit(t, hard: config.denyWords, soft: config.softDenyWords, ctx: qualityCtx()) { return "deny word \"\(w)\"" }
         let q = quality(t)
         if q.score < config.minQuality {
             return "quality \(Int(q.score)) < \(Int(config.minQuality)): " + (q.reasons.isEmpty ? "nothing marks it as a real set" : q.reasons.joined(separator: ", "))
@@ -605,12 +600,14 @@ final class Engine {
 
     private var qctxCache: (Date, QualityContext)?
 
-    func quality(_ t: Track) -> QualityVerdict {
+    private func qualityCtx() -> QualityContext {
         if qctxCache == nil || Date().timeIntervalSince(qctxCache!.0) > 10 {
             qctxCache = (Date(), Engine.qualityContext(config: config, state: state))
         }
-        return Quality.rate(t, qctxCache!.1)
+        return qctxCache!.1
     }
+
+    func quality(_ t: Track) -> QualityVerdict { Quality.rate(t, qualityCtx()) }
 
     private func noteChannelBan(_ id: String) {
         var counts = state.bannedChannels ?? [:]
