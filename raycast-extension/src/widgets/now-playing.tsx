@@ -73,9 +73,9 @@ export default function NowPlaying() {
         s && cur
           ? {
               title: titleOf(cur),
-              artist: [cur.channel, `${s.cached_hours} h cached`].filter(Boolean).join(" · "),
+              artist: cur.channel,
               artwork: { source: thumbnail(cur.id), fallback: "extension-icon.png" },
-              duration: cur.duration_s,
+              // No duration: sets run for hours, so the progress bar only wastes space.
               position: cur.position_s,
               observedAt: st.observedAt,
               isPlaying: s.playing,
