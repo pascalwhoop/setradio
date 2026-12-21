@@ -177,7 +177,8 @@ final class WizardModel: ObservableObject {
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (i, name) in picks.enumerated() {
                     guard let q = TasteMap.byName[name]?.query else { continue }
-                    group.addTask { @MainActor in (i, try? await engine.searchSets(q, limit: 3).first?.id) }
+                    // One of the top 3 at random, so the same picks don't always give the same set.
+                    group.addTask { @MainActor in (i, try? await engine.searchSets(q, limit: 3).randomElement()?.id) }
                 }
                 for await (i, id) in group { if let id { found.append((i, id)) } }
             }
@@ -213,7 +214,8 @@ final class WizardModel: ObservableObject {
     }
 
     private func apply() async {
-        var ids = await resolveTask?.value ?? []
+        // Start from a random pick, not always the first one clicked.
+        var ids = (await resolveTask?.value ?? []).shuffled()
         let pasted = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if playlistID(from: pasted) != nil { _ = engine.addSeed(fromText: pasted) }
         else if let v = videoID(from: pasted) { ids.insert(v, at: 0) }
