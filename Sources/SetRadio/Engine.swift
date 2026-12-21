@@ -653,7 +653,8 @@ final class Engine {
         Task { [weak self] in
             while let self {
                 await self.tick()
-                try? await Task.sleep(for: .seconds(60))
+                // Slack lets macOS bundle this wakeup with others; kick() runs a tick at once when needed.
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(30))
             }
         }
     }

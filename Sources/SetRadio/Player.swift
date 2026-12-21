@@ -21,7 +21,7 @@ final class Player {
     private var hlsLoader: HLS.Loader?
     /// state.json is rewritten at most this often while playing (and on pause, skip, sleep, quit).
     private var lastPersist = Date.distantPast
-    private let persistEvery: TimeInterval = 60
+    private let persistEvery: TimeInterval = 300 // pause, skip, sleep and quit save at once anyway
     private var headphonesActive = false
     /// Thumbnail of the current set (menu + Now Playing).
     private(set) var artwork: NSImage?
@@ -34,7 +34,9 @@ final class Player {
         NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.advance(finished: true) }
         }
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { [weak self] _ in
+        // Now Playing works out the elapsed time itself from the rate; this tick only keeps the position
+        // for saving and counts listening time, so every 30 s is enough.
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 30, preferredTimescale: 1), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] n in
@@ -211,7 +213,6 @@ final class Player {
         engine.state.position = elapsed
         if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
         if Date().timeIntervalSince(lastPersist) >= persistEvery { persist() }
-        updateNowPlaying()
     }
 
     private func persist() {

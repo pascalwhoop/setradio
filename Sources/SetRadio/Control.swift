@@ -73,7 +73,10 @@ final class Control {
             guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let cmd = obj["cmd"] as? String else { throw Failure(message: "expected {\"cmd\": ..., \"args\": [...]}") }
             let args = (obj["args"] as? [Any])?.map { "\($0)" } ?? []
-            log("cli: \(cmd) \(args.joined(separator: " "))")
+            // Widgets read status and queue every minute: logging those would only fill the log.
+            if !["status", "queue", "history", "why", "doctor", "version"].contains(cmd) {
+                log("cli: \(cmd) \(args.joined(separator: " "))")
+            }
             reply = ["ok": true, "result": try await run(cmd, args)]
         } catch let f as Failure {
             reply = ["ok": false, "error": f.message]

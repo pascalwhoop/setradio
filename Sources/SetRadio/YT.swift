@@ -325,6 +325,9 @@ struct YT {
                 // Login items don't inherit the shell PATH; yt-dlp needs ffmpeg + deno.
                 env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
                 p.environment = env
+                // Downloads are never urgent enough for the performance cores: keeps yt-dlp, deno and
+                // ffmpeg mostly on the efficiency cores and lowers their disk priority.
+                p.qualityOfService = .utility
                 let out = Pipe(), err = Pipe()
                 p.standardOutput = out
                 p.standardError = err
@@ -337,7 +340,8 @@ struct YT {
                 DispatchQueue.global().async {
                     var lastProbe = probe?() ?? 0
                     while p.isRunning {
-                        Thread.sleep(forTimeInterval: 1)
+                        // Every 5 s is enough for limits of minutes, and wakes the CPU far less than every second.
+                        Thread.sleep(forTimeInterval: 5)
                         guard p.isRunning else { break }
                         if let probe { let v = probe(); if v != lastProbe { lastProbe = v; w.touch() } }
                         w.lock.lock()
