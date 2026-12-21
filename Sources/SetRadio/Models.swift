@@ -229,10 +229,13 @@ func fmtDuration(_ secs: Double) -> String {
 /// System Settings panes that errors point to.
 enum SettingsLink {
     static let privacy = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+    /// Where the per-app "access data from <Browser>" switches live (under each app, expand it).
+    static let filesAndFolders = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders"
     static let fullDisk = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
     /// Phrases in error messages and the pane each one names (longest first).
     static let all: [(String, String)] = [
         ("System Settings → Privacy & Security → Full Disk Access", fullDisk),
+        ("System Settings → Privacy & Security → Files & Folders", filesAndFolders),
         ("System Settings → Privacy & Security", privacy),
     ]
 }

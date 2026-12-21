@@ -158,7 +158,7 @@ final class Engine {
             if name.lowercased() == "safari" {
                 return "macOS blocks reading Safari's cookies. Give SetRadio Full Disk Access (System Settings → Privacy & Security → Full Disk Access), then run `setradio login safari` again"
             }
-            return "macOS blocks reading \(app)'s data. Open System Settings → Privacy & Security, switch SetRadio on for \(app), then run `setradio login \(browser)` again. If the switch turns itself off: `tccutil reset SystemPolicyAppDataDetailed \(Bundle.main.bundleIdentifier ?? "com.pascalwhoop.setradio")` and switch it on once more"
+            return "macOS blocks reading \(app)'s data. Open System Settings → Privacy & Security → Files & Folders, expand SetRadio and switch on \(app), then run `setradio login \(browser)` again. If the switch turns itself off: `tccutil reset SystemPolicyAppDataDetailed \(Bundle.main.bundleIdentifier ?? "com.pascalwhoop.setradio")` and switch it on once more"
         }
         if e.contains("no YouTube login") {
             return "no YouTube login in \(browser). Sign in to youtube.com there, or name the profile: `setradio login \(name):\"Profile 1\"` (chrome://version shows the profile folder)"

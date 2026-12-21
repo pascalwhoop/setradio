@@ -136,6 +136,10 @@ final class WizardModel: ObservableObject {
         browser = engine.config.cookiesFromBrowser ?? browsers.first?.id ?? "brave"
     }
 
+    /// The name macOS shows under Files & Folders.
+    var browserFullName: String {
+        ["brave": "Brave Browser", "chrome": "Google Chrome", "edge": "Microsoft Edge", "firefox": "Firefox"][browser] ?? browserName
+    }
     var browserName: String { browsers.first { $0.id == browser }?.name ?? browser.capitalized }
     var linkIsValid: Bool { videoID(from: link) != nil || playlistID(from: link) != nil }
     var canContinue: Bool { picks.count >= 3 || linkIsValid }
@@ -467,10 +471,12 @@ struct WizardView: View {
                 if Engine.isPrivacyBlock(m) {
                     // macOS shows no prompt for this, only a notification: send the person to the switch.
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("macOS needs your OK first. In Privacy & Security, switch SetRadio on for \(model.browserName), then come back and try again.")
-                            .font(.system(size: 13)).foregroundStyle(Palette.accent).fixedSize(horizontal: false, vertical: true)
+                        Text("macOS needs your OK first:").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent)
+                        Text("1. Click Open Settings. Files & Folders opens.\n2. Scroll to \(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "SetRadio") and click it to expand.\n3. Switch on \(model.browserFullName).\n4. Come back and click Try again. If macOS asks for the \(model.browserFullName) Safe Storage password, click Always Allow.")
+                            .font(.system(size: 13)).foregroundStyle(Color(white: 0.85)).lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 10) {
-                            Button("Open Privacy & Security") { NSWorkspace.shared.open(URL(string: SettingsLink.privacy)!) }
+                            Button("Open Settings") { NSWorkspace.shared.open(URL(string: SettingsLink.filesAndFolders)!) }
                             Button("Try again") { model.useBrowser() }.disabled(model.checking)
                         }
                     }

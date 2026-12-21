@@ -131,7 +131,7 @@ What it does: yt-dlp's cookie reader opens that browser's cookie store, and SetR
 macOS protects each app's data folder. To read a browser's cookies, SetRadio needs the per-app permission "access data from <Browser>" (not Full Disk Access).
 
 1. Run `setradio login chrome` (or `brave`, `edge`, `firefox`, …; a profile: `chrome:"Profile 1"`). The first read fails, and macOS posts a notification (no pop-up).
-2. Open System Settings → Privacy & Security and switch SetRadio on for that browser.
+2. Open System Settings → Privacy & Security → Files & Folders, expand SetRadio and switch on that browser.
 3. Run `setradio login chrome` again. Allow the "<Browser> Safe Storage" keychain prompt with "Always Allow".
 4. SetRadio asks in a dialog whether to use that browser's login. Click **Use Chrome**. An agent or script can't switch your login without this click.
 5. It prints `signed in to YouTube with chrome`. `setradio login <browser> --check` tests without switching; `setradio logout` goes back to anonymous.
