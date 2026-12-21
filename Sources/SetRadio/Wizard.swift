@@ -402,8 +402,8 @@ struct WizardView: View {
                 }
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88),
                                              .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                .onChange(of: model.picks) { old, new in
-                    guard new.count > old.count else { return }
+                .onChange(of: model.picks.count) { [old = model.picks.count] new in
+                    guard new > old else { return }
                     withAnimation(.easeOut(duration: 0.35)) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }

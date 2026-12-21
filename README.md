@@ -21,7 +21,7 @@ open -a SetRadio
 
 If Homebrew refuses to load it from an "untrusted tap", run `brew trust pascalwhoop/tap` once and install again.
 
-Needs macOS 14 or later. The first set takes 1-3 minutes to download; after that the next 10-20 hours are always ready. SetRadio has no Dock icon: look for the round waveform icon in the menu bar. Updates come with `brew upgrade --cask setradio`, and keep yt-dlp current with `brew upgrade yt-dlp` (old versions get HTTP 403 from YouTube).
+Needs macOS 13 (Ventura) or later. The first set takes 1-3 minutes to download; after that the next 10-20 hours are always ready. SetRadio has no Dock icon: look for the round waveform icon in the menu bar. Updates come with `brew upgrade --cask setradio`, and keep yt-dlp current with `brew upgrade yt-dlp` (old versions get HTTP 403 from YouTube).
 
 The `setradio` command is installed into the Homebrew prefix (`/opt/homebrew/bin` on Apple silicon). If you build from source (see "Developing"), `./build.sh --install` puts it in `~/.local/bin` instead. Run `setradio doctor` if anything seems off.
 
@@ -178,7 +178,7 @@ To see macOS's reason for a denial: `log show --last 2m --info --predicate 'proc
 
 - Taste: tuned for deep and tech house sets. Other genres mostly get filtered.
 - Source: YouTube only. It depends on YouTube's page layout and on yt-dlp, both of which change; breakages are usually fixed by `brew upgrade yt-dlp` or the next release.
-- Platform: macOS 14+, Apple silicon and Intel (universal binary; Intel is untested).
+- Platform: macOS 13+ (13 is built for but untested; developed on the latest), Apple silicon and Intel (universal binary; Intel is untested).
 - Watch history: by default, listening here does not go into your YouTube watch history. With `markWatched: true` (needs a browser login), a set counts as watched after 10 minutes or a love. Love, skip and ban signals stay local and steer only this app.
 - Terms: SetRadio uses yt-dlp to fetch audio from YouTube for your own listening, and deletes each set after you play it. YouTube's Terms of Service restrict downloading, so using it may breach them. That is between you and YouTube, and the decision and the responsibility are yours. This is not legal advice. SetRadio is not affiliated with or endorsed by YouTube or Google. Do not share the cache.
 - Artists and labels who want a channel left out: open an issue and it will be left out.
