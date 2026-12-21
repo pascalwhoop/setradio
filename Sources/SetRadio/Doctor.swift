@@ -23,7 +23,6 @@ enum Doctor {
             guard let v = d?["CFBundleShortVersionString"] as? String else { return nil }
             return (v, d?["CFBundleVersion"] as? String)
         }
-        if let r = read(Bundle.main.infoDictionary) { return r }
         // .../SetRadio.app/Contents/MacOS/SetRadio -> .../Contents/Info.plist, also when reached through a symlink
         // argv[0] is just "setradio" when found through PATH, so ask the system for the real executable path.
         var size: UInt32 = 4096
@@ -31,7 +30,9 @@ enum Doctor {
         let path = _NSGetExecutablePath(&buf, &size) == 0 ? String(cString: buf) : CommandLine.arguments[0]
         let exe = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let plist = exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
+        // Before Bundle.main: through PATH it can only see the stale Info.plist linked into the binary.
         if let r = read(NSDictionary(contentsOf: plist) as? [String: Any]) { return r }
+        if let r = read(Bundle.main.infoDictionary) { return r }
         return (appVersion, nil)
     }
 
