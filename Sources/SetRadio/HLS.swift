@@ -48,16 +48,27 @@ enum HLS {
     }
 
     /// Fetches the head of the stream (the sidx of a long set is tens of KB) and builds the playlist.
+    /// A freshly issued googlevideo URL answers 403 for the first few seconds, so 403 is retried.
     static func playlist(for url: URL, headers: [String: String]) async throws -> String {
         var r = URLRequest(url: URL(string: url.absoluteString + "&range=0-524287")!, timeoutInterval: 20)
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        let (data, resp) = try await URLSession.shared.data(for: r)
-        guard let code = (resp as? HTTPURLResponse)?.statusCode, code < 300,
-              let text = playlist(head: data, url: url.absoluteString) else {
-            throw YTError.failed(0, "stream has no fragment index")
+        var code = 0
+        for _ in 0..<15 {
+            let (data, resp) = try await session.data(for: r)
+            code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code < 300 {
+                guard let text = playlist(head: data, url: url.absoluteString) else {
+                    throw YTError.failed(0, "stream has no fragment index")
+                }
+                return text
+            }
+            guard code == 403 else { break }
+            try await Task.sleep(for: .seconds(1))
         }
-        return text
+        throw YTError.failed(0, "stream answered HTTP \(code)")
     }
+
+    private static let session = URLSession(configuration: .ephemeral)
 
     /// Hands AVPlayer the playlist under a custom scheme; the segments are plain https.
     final class Loader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {

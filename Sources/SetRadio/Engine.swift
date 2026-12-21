@@ -468,8 +468,16 @@ final class Engine {
 
     /// A set to play right away from YouTube (first run). Records its metadata and starts caching it.
     func stream(_ id: String) async throws -> YT.Stream {
-        var s = try await yt.streamInfo(id)
-        s.playlist = try await HLS.playlist(for: s.url, headers: s.headers)
+        let t0 = Date()
+        var s: YT.Stream
+        do {
+            s = try await yt.streamInfo(id)
+            s.playlist = try await HLS.playlist(for: s.url, headers: s.headers)
+        } catch {
+            log("can't stream \(id): \(error)")
+            throw error
+        }
+        log(String(format: "stream of %@ ready in %.1fs", title(id), Date().timeIntervalSince(t0)))
         state.tracks[id] = s.track
         cacheInBackground(id)
         return s
