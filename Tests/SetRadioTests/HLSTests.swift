@@ -13,9 +13,13 @@ struct HLSTests {
         let ftyp = box("ftyp", Array(repeating: 0, count: 8))   // 16 bytes
         let moov = box("moov", Array(repeating: 0, count: 8))   // ends at 32
         // sidx v0: version/flags, reference_ID, timescale 1000, earliest pts, first_offset 0, reserved, count 2
-        var body = [0, 0, 0, 0] + be32(1) + be32(1000) + be32(0) + be32(0) + [0, 0, 0, 2]
-        body += be32(500) + be32(10_000) + be32(0x9000_0000)
-        body += be32(300) + be32(4_500) + be32(0x9000_0000)
+        // The expressions are split and typed: the compiler on CI gives up on one long `+` chain.
+        var body: [UInt8] = [0, 0, 0, 0]
+        let head: [[UInt8]] = [be32(1), be32(1000), be32(0), be32(0)]
+        for part in head { body += part }
+        body += [0, 0, 0, 2]
+        let refs: [[UInt8]] = [be32(500), be32(10_000), be32(0x9000_0000), be32(300), be32(4_500), be32(0x9000_0000)]
+        for part in refs { body += part }
         let sidx = box("sidx", body)                             // 8 + 24 + 24 = 56 bytes, ends at 88
         let text = try #require(HLS.playlist(head: Data(ftyp + moov + sidx), url: "https://x/v?a=1"))
         #expect(text.contains("#EXT-X-MAP:URI=\"https://x/v?a=1\",BYTERANGE=\"32@0\""))
