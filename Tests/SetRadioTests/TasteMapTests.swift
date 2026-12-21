@@ -29,3 +29,14 @@ struct TasteMapTests {
         #expect(TasteMap.byName.count == TasteMap.items.count)
     }
 }
+
+@MainActor
+struct TasteMapHiddenTests {
+    @Test func passedOnNamesAreNotSuggestedAgain() {
+        let first = TasteMap.suggest(picks: ["Keinemusik"])
+        let row = first.sections[1].names
+        let again = TasteMap.suggest(picks: ["Keinemusik"], hidden: Set(row))
+        #expect(Set(again.sections[1].names).isDisjoint(with: row))
+        #expect(again.sections[1].names.count == row.count)
+    }
+}

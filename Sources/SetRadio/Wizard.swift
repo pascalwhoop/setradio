@@ -59,8 +59,9 @@ enum TasteMap {
 
     /// Picks become avenues (a pick far from every avenue opens a new one). Each avenue gets its nearest
     /// names; "Something different" gets the names farthest from everything picked (farthest-point sampling).
-    static func suggest(picks: [String]) -> (sections: [Section], avenues: Int) {
-        var used = Set(picks)
+    /// `hidden`: names the person passed on ("None of these"); they are not suggested again.
+    static func suggest(picks: [String], hidden: Set<String> = []) -> (sections: [Section], avenues: Int) {
+        var used = Set(picks).union(hidden)
         var avenues: [[String]] = []
         for p in picks {
             if let i = avenues.firstIndex(where: { dist($0[0], p) < 0.2 }) { avenues[i].append(p) } else { avenues.append([p]) }
@@ -83,7 +84,10 @@ enum TasteMap {
             return c
         }
         if picks.isEmpty {
-            return ([Section(title: "Start anywhere", names: ["Keinemusik"] + far(13, from: ["Keinemusik"]), isPicks: false)], 0)
+            let anchor = items.map(\.name).first { !used.contains($0) && $0 == "Keinemusik" }
+                ?? items.map(\.name).first { !used.contains($0) } ?? "Keinemusik"
+            used.insert(anchor)
+            return ([Section(title: "Start anywhere", names: [anchor] + far(13, from: [anchor]), isPicks: false)], 0)
         }
         var out = [Section(title: "Your picks", names: picks, isPicks: true)]
         let per = avenues.count > 2 ? 3 : 4
@@ -105,6 +109,8 @@ final class WizardModel: ObservableObject {
     @Published var sections: [TasteMap.Section] = TasteMap.suggest(picks: []).sections
     @Published var avenues = 0
     @Published var fresh: Set<String> = []
+    /// Names passed on with "None of these".
+    private var hidden: Set<String> = []
     @Published var browser = "brave"
     @Published var checking = false
     @Published var loginMessage: String?
@@ -140,9 +146,20 @@ final class WizardModel: ObservableObject {
     }
 
     func toggle(_ name: String) {
+        if picks.contains(name) { picks.removeAll { $0 == name } } else { picks.append(name); hidden.remove(name) }
+        recompute()
+    }
+
+    /// "None of these": hide that row's names and suggest others. When nearly everything was passed on, start over.
+    func passOn(_ section: TasteMap.Section) {
+        hidden.formUnion(section.names)
+        if TasteMap.items.count - hidden.count - picks.count < 12 { hidden = Set(section.names) }
+        recompute()
+    }
+
+    private func recompute() {
         let before = Set(sections.flatMap(\.names))
-        if picks.contains(name) { picks.removeAll { $0 == name } } else { picks.append(name) }
-        let s = TasteMap.suggest(picks: picks)
+        let s = TasteMap.suggest(picks: picks, hidden: hidden)
         sections = s.sections
         avenues = s.avenues
         fresh = Set(s.sections.filter { !$0.isPicks }.flatMap(\.names)).subtracting(before)
@@ -343,8 +360,22 @@ struct WizardView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(model.sections) { sec in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(sec.title).font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(sec.isPicks ? Palette.accent : Palette.muted)
+                                HStack {
+                                    Text(sec.title).font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(sec.isPicks ? Palette.accent : Palette.muted)
+                                    Spacer()
+                                    if !sec.isPicks {
+                                        Button { withAnimation(.easeOut(duration: 0.25)) { model.passOn(sec) } } label: {
+                                            Label("None of these", systemImage: "arrow.triangle.2.circlepath")
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(Palette.muted)
+                                                .padding(.horizontal, 8).frame(minHeight: 28)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Show other names instead")
+                                    }
+                                }
                                 FlowLayout {
                                     ForEach(sec.names, id: \.self) { chip($0, on: sec.isPicks) }
                                 }
@@ -522,12 +553,16 @@ final class WizardWindow: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        // A menu-bar app has no Dock icon and no ⌘-Tab entry; while the wizard is open it needs both,
+        // or it is lost as soon as the person switches away.
+        NSApp.setActivationPolicy(.regular)
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
         // Closed before the picks were applied: start the station from the defaults anyway.
         if !model.applied { onClose(false) } else { onClose(play) }
     }
