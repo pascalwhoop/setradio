@@ -30,7 +30,7 @@ The `setradio` command is installed into the Homebrew prefix (`/opt/homebrew/bin
 ### Menu bar
 
 - **Left-click** the icon: play / pause. It resumes where you stopped, also after a restart.
-- **Right-click**: the menu has everything: skip, "Not for me", love, jump ±5 min, up next, "Play copied YouTube link next", "Steer: seed from copied link", open at login, settings, help.
+- **Right-click**: play/pause, skip, love and "Not for me" on top. Submenus: **This set** (jump ±5 min, open on YouTube), **Up next** (status and queue), **Add from clipboard** (play a copied link next, or steer from it), **SetRadio** (settings, open at login, set up again, help).
 - **Media keys / Control Center**: play/pause, next and scrubbing are wired up through Now Playing. Not yet tested with physical keys.
 
 ### Raycast
@@ -66,9 +66,9 @@ setradio://seed?url=<urlencoded YouTube video or playlist link>
 | Skip | Next set. No penalty. |
 | Not for me | Never play it again. Never seed from it. |
 | Play copied YouTube link next | Downloads that set now and plays it next. It also becomes a loved seed. Use it for sets people send you. |
-| Steer: seed from copied link | A video becomes a loved seed, and its best two matches play next. A playlist URL adds every set in it as a seed. |
+| Steer from copied YouTube link | A video becomes a loved seed, and its best two matches play next. A playlist URL adds every set in it as a seed. |
 
-Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (menu → Edit settings…). Edit the file and save it: changes apply within a minute. A file with a typo is never overwritten; SetRadio keeps the previous settings and `setradio doctor` shows the error. Most keys can also be set live with `setradio config <key> <json>`.
+Seeds and filters are in `~/Library/Application Support/SetRadio/config.json` (menu → SetRadio → Settings…). Edit the file and save it: changes apply within a minute. A file with a typo is never overwritten; SetRadio keeps the previous settings and `setradio doctor` shows the error. Most keys can also be set live with `setradio config <key> <json>`.
 
 - `seeds`: video IDs or URLs that define your sound.
 - `seedPlaylists`: your YouTube playlist URLs (public or unlisted). Sets in these are used to steer and are not replayed.
@@ -154,7 +154,7 @@ To see macOS's reason for a denial: `log show --last 2m --info --predicate 'proc
 
 **Downloads fail with 403.** `brew upgrade yt-dlp`. YouTube changes often and yt-dlp follows within days. `setradio doctor` shows how old your yt-dlp is.
 
-**How do I make it play what I like?** Copy the link of a set you love, right-click the icon and choose "Steer: seed from copied YouTube link". Then love and skip for a day.
+**How do I make it play what I like?** Copy the link of a set you love, right-click the icon and choose Add from clipboard → "Steer from copied YouTube link". Then love and skip for a day.
 
 **Why did it play this, or drop that?** `setradio why "<link>"` shows the quality rules for one set. `setradio filtered` lists what was dropped.
 

@@ -130,44 +130,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             menu.addItem(info(player.waitingToPlay ? "Downloading the first set…" : "Nothing loaded yet"))
         }
+        // Top level: what you do several times an hour. Everything else sits one level down.
         menu.addItem(.separator())
         menu.addItem(item(player.isPlaying || player.waitingToPlay ? "Pause" : "Play", #selector(togglePlay), " "))
         menu.addItem(item("Skip", #selector(skip), "n"))
-        menu.addItem(item("Not for me (skip, never again)", #selector(ban), "x"))
         if let id = player.currentID {
-            let loved = engine.isLoved(id)
-            menu.addItem(item(loved ? "♥ Loved" : "♥ Love (more like this)", #selector(love), "l"))
+            menu.addItem(item(engine.isLoved(id) ? "♥ Loved" : "♥ Love", #selector(love), "l"))
         }
-        menu.addItem(item("Jump +5 min", #selector(fwd), "]"))
-        menu.addItem(item("Jump −5 min", #selector(back), "["))
-        menu.addItem(item("Open on YouTube", #selector(openYouTube), "o"))
+        menu.addItem(item("Not for me", #selector(ban), "x"))
+        menu.addItem(submenu("This set", [
+            item("Jump +5 min", #selector(fwd), "]"),
+            item("Jump −5 min", #selector(back), "["),
+            item("Open on YouTube", #selector(openYouTube), "o"),
+        ]))
         menu.addItem(.separator())
 
-        let next = NSMenuItem(title: "Up next", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
+        var queue = [info(statusLine()), .separator()]
         for id in engine.state.queue.prefix(15) {
             let t = engine.state.tracks[id]
             let mi = item("\(t?.title.prefix(60) ?? Substring(id))  (\(fmtDuration(t?.duration ?? 0)))", #selector(playNow(_:)), "")
             mi.representedObject = id
-            sub.addItem(mi)
+            queue.append(mi)
         }
-        if sub.items.isEmpty { sub.addItem(info("Nothing cached yet")) }
-        next.submenu = sub
-        menu.addItem(next)
-        menu.addItem(info(statusLine()))
+        if engine.state.queue.isEmpty { queue.append(info("Nothing cached yet")) }
+        menu.addItem(submenu("Up next", queue))
+        menu.addItem(submenu("Add from clipboard", [
+            item("Play copied YouTube link next", #selector(playClipboardNext), "p"),
+            item("Steer from copied YouTube link", #selector(seedFromClipboard), "v"),
+        ]))
         if let f = flash { menu.addItem(info(f)); flash = nil }
         menu.addItem(.separator())
-        menu.addItem(item("Play copied YouTube link next", #selector(playClipboardNext), "p"))
-        menu.addItem(item("Steer: seed from copied YouTube link", #selector(seedFromClipboard), "v"))
+
         let login = item("Open at login", #selector(toggleLogin), "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-        menu.addItem(item("Set up again…", #selector(showWizard), ""))
-        menu.addItem(item("Edit settings…", #selector(openSettings), ","))
-        menu.addItem(item("Show cache & log in Finder", #selector(openFolder), ""))
-        menu.addItem(item("Help & CLI…", #selector(openHelp), ""))
-        menu.addItem(info(Doctor.versionLine()))
+        menu.addItem(submenu("SetRadio", [
+            item("Settings…", #selector(openSettings), ","),
+            login,
+            item("Set up again…", #selector(showWizard), ""),
+            .separator(),
+            item("Show cache & log in Finder", #selector(openFolder), ""),
+            item("Help & CLI…", #selector(openHelp), ""),
+            info(Doctor.versionLine()),
+        ]))
         menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let mi = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        items.forEach(sub.addItem)
+        mi.submenu = sub
+        return mi
     }
 
     /// Small rounded thumbnail for the now-playing line.
