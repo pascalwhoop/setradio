@@ -12,12 +12,12 @@
 - **Runs on macOS 13 (Ventura)**, one version further back. It is built for Ventura but I could only test it on the latest macOS, so tell me if something breaks.
 
 ### Fixed
-- `setradio doctor` and `setradio --version` now show the right version when started as plain `setradio`. 0.2.1 fixed this only when the full path was used.
+- `setradio doctor` and `setradio version` now show the right version when started as plain `setradio`. 0.2.1 fixed this only when the full path was used.
 
 ## 0.2.1 (2026-12-21)
 
 ### Fixed
-- `setradio doctor` and `setradio --version` showed 0.1.0 when started through PATH. They now show the installed version.
+- `setradio doctor` and `setradio version` showed 0.1.0 when started through PATH. They now show the installed version.
 - The Homebrew cask no longer prints a deprecation warning about its macOS requirement.
 
 ## 0.2.0 (2026-12-21)
