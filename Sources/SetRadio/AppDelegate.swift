@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let b = statusItem?.button else { return }
         let name = player.waitingToPlay ? "arrow.down.circle" : player.isPlaying ? "waveform.circle.fill" : "waveform.circle"
         b.image = NSImage(systemSymbolName: name, accessibilityDescription: "SetRadio")
+        // Play was pressed but nothing is downloaded yet (first run takes minutes): say so next to the icon.
+        let waiting = player.waitingToPlay
+        b.title = waiting ? " Getting your first set…" : ""
+        b.imagePosition = waiting ? .imageLeft : .imageOnly
+        statusItem.length = waiting ? NSStatusItem.variableLength : NSStatusItem.squareLength
         b.toolTip = player.currentTrack.map { "\($0.title)\n\(statusLine())" } ?? statusLine()
     }
 

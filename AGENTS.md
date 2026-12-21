@@ -94,6 +94,8 @@ SETRADIO_HOME=/tmp/sr .build/release/SetRadio --daemon --muted &   # headless in
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio status               # CLI against it
 SETRADIO_HOME=/tmp/sr .build/release/SetRadio --playtest           # muted end-to-end checks (8)
 ./build.sh --install                                               # app to ~/Applications, CLI to ~/.local/bin/setradio (a brew install puts it in the brew prefix)
+scripts/dev.sh                                                     # "SetRadio Dev": second app next to the released one (own bundle id, data in .dev-home/)
+scripts/dev.sh cli status                                          # CLI against the dev app
 ```
 
 Code: `Doctor.swift` (`version`, `doctor`), `Engine.swift` (seeding, scoring, cache), `Player.swift` (AVPlayer, Now Playing), `Control.swift`

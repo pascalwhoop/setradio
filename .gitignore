@@ -10,3 +10,6 @@ dist/
 *.cer
 *.p12
 *.p8
+
+# data folder of the dev app (scripts/dev.sh)
+.dev-home/

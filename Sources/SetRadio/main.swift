@@ -136,7 +136,9 @@ MainActor.assumeIsolated {
 
     // One menu-bar app: another copy of the bundle (e.g. a second build) also counts.
     let me = ProcessInfo.processInfo.processIdentifier
-    if NSRunningApplication.runningApplications(withBundleIdentifier: "com.pascalwhoop.setradio")
+    // (The dev build has its own bundle id, so it runs next to the released app.)
+    let bundleID = Bundle.main.bundleIdentifier ?? "com.pascalwhoop.setradio"
+    if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .contains(where: { $0.processIdentifier != me }) {
         log("another SetRadio app is running; exiting")
         exit(0)
