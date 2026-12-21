@@ -9,7 +9,7 @@
 ## 0.2.2 (2026-12-21)
 
 ### Changed
-- **Runs on macOS 13 (Ventura)**, one version further back. It is built for Ventura but I could only test it on the latest macOS, so tell me if something breaks.
+- **Runs on macOS 13 (Ventura)**, one version further back. Ventura support is new and has had limited testing. Please open an issue if something breaks.
 
 ### Fixed
 - `setradio doctor` and `setradio version` now show the right version when started as plain `setradio`. 0.2.1 fixed this only when the full path was used.
