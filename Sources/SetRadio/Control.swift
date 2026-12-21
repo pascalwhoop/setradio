@@ -413,6 +413,17 @@ private func writeAll(_ fd: Int32, _ data: Data) {
 // MARK: - CLI client
 
 enum CLI {
+    /// Privacy settings named in an error become a clickable link in terminals that support OSC 8 (iTerm2, Ghostty, Terminal on macOS 15+).
+    static func linkify(_ s: String) -> String {
+        guard isatty(2) == 1 else { return s }
+        var out = s
+        for (text, url) in SettingsLink.all where out.contains(text) {
+            out = out.replacingOccurrences(of: text, with: "\u{1B}]8;;\(url)\u{1B}\\\(text)\u{1B}]8;;\u{1B}\\")
+            break // the longer phrase contains the shorter one
+        }
+        return out
+    }
+
     static func isCommand(_ s: String) -> Bool { commandSpecs.contains { $0.name == s } || s == "--help" || s == "-h" }
 
     /// Sends the command to the running app (launching it if needed), prints the result, exits.
@@ -460,7 +471,7 @@ enum CLI {
         if json {
             FileHandle.standardOutput.write(reply)
         } else if !ok {
-            FileHandle.standardError.write("error: \(obj?["error"] ?? "unreadable reply")\n".data(using: .utf8)!)
+            FileHandle.standardError.write("error: \(CLI.linkify("\(obj?["error"] ?? "unreadable reply")"))\n".data(using: .utf8)!)
         } else {
             let text = Render.text(cmd, obj?["result"])
             if !text.isEmpty { print(text) }

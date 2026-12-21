@@ -145,6 +145,9 @@ final class Engine {
         return cookieHeader
     }
 
+    /// True when the cookie error is macOS privacy blocking the read (fixed in System Settings, not by retrying).
+    static func isPrivacyBlock(_ message: String) -> Bool { message.hasPrefix("macOS blocks reading") }
+
     /// What went wrong reading a browser's cookies, and the fix, in the user's words.
     static func cookieHint(browser: String, error: Error) -> String {
         let e = "\(error)", name = (try? CookieSpec.parse(browser))?.name ?? browser
@@ -155,7 +158,7 @@ final class Engine {
             if name.lowercased() == "safari" {
                 return "macOS blocks reading Safari's cookies. Give SetRadio Full Disk Access (System Settings → Privacy & Security → Full Disk Access), then run `setradio login safari` again"
             }
-            return "macOS blocks reading \(app)'s data. Open System Settings → Privacy & Security, switch SetRadio on for \(app), then run `setradio login \(browser)` again. If the switch turns itself off: `tccutil reset SystemPolicyAppDataDetailed com.pascalwhoop.setradio` and switch it on once more"
+            return "macOS blocks reading \(app)'s data. Open System Settings → Privacy & Security, switch SetRadio on for \(app), then run `setradio login \(browser)` again. If the switch turns itself off: `tccutil reset SystemPolicyAppDataDetailed \(Bundle.main.bundleIdentifier ?? "com.pascalwhoop.setradio")` and switch it on once more"
         }
         if e.contains("no YouTube login") {
             return "no YouTube login in \(browser). Sign in to youtube.com there, or name the profile: `setradio login \(name):\"Profile 1\"` (chrome://version shows the profile folder)"

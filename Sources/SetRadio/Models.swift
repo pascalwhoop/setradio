@@ -225,3 +225,14 @@ func fmtDuration(_ secs: Double) -> String {
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
                      : String(format: "%d:%02d", s / 60, s % 60)
 }
+
+/// System Settings panes that errors point to.
+enum SettingsLink {
+    static let privacy = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+    static let fullDisk = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+    /// Phrases in error messages and the pane each one names (longest first).
+    static let all: [(String, String)] = [
+        ("System Settings → Privacy & Security → Full Disk Access", fullDisk),
+        ("System Settings → Privacy & Security", privacy),
+    ]
+}

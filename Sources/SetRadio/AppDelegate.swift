@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var flash: String?
     private var control: Control?
     private var server: ControlServer?
+    private var wizard: WizardWindow?
+    private var engineStarted = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let firstRun = !FileManager.default.fileExists(atPath: Paths.state.path)
@@ -29,23 +31,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         self.control = control
         server = ControlServer(path: ControlPaths.socket) { data in await control.handle(data) }
         server?.start()
-        engine.start()
-        if firstRun { welcome() }
+        // First launch: ask what the person likes before the station starts filling up from the default seeds.
+        if firstRun && Bundle.main.bundleIdentifier != nil { showWizard() } else { startEngine() }
         log("SetRadio started. \(engine.state.queue.count) sets cached (\(String(format: "%.1f", engine.cachedHours))h)")
     }
 
-    /// First launch only: say where the app lives (it has no window and no Dock icon). macOS asks for permission once.
-    private func welcome() {
-        guard Bundle.main.bundleIdentifier != nil else { return } // a bare binary has no notification center
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.requestAuthorization(options: [.alert]) { granted, _ in
-            guard granted else { return }
-            let m = UNMutableNotificationContent()
-            m.title = "SetRadio"
-            m.body = "SetRadio is in your menu bar: click ▶ to start"
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "welcome", content: m, trigger: nil))
+    private func startEngine() {
+        guard !engineStarted else { return }
+        engineStarted = true
+        engine.start()
+    }
+
+    /// The first-run wizard: taste picks, optional YouTube login, then the first set downloads.
+    @objc private func showWizard() {
+        if wizard == nil {
+            wizard = WizardWindow(engine: engine, startEngine: { [weak self] in self?.startEngine() }) { [weak self] play in
+                guard let self else { return }
+                self.startEngine()
+                if play { self.player.play() }
+                self.wizard = nil
+            }
         }
+        wizard?.show()
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner] }
@@ -155,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let login = item("Open at login", #selector(toggleLogin), "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
+        menu.addItem(item("Set up again…", #selector(showWizard), ""))
         menu.addItem(item("Edit settings…", #selector(openSettings), ","))
         menu.addItem(item("Show cache & log in Finder", #selector(openFolder), ""))
         menu.addItem(item("Help & CLI…", #selector(openHelp), ""))
