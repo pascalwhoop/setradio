@@ -19,11 +19,17 @@ IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n '
 echo "signing as: $IDENTITY"
 
 # Multi-arch `swift build` needs full Xcode; one build per arch plus lipo works with the Command Line Tools.
-for a in arm64 x86_64; do swift build -c release --triple "$a-apple-macosx14.0" --scratch-path ".build-$a"; done
+BIN=()
+for a in arm64 x86_64; do
+  rm -rf ".build-$a"   # never lipo a stale binary from an old scratch dir
+  swift build -c release --triple "$a-apple-macosx13.0" --scratch-path ".build-$a"
+  BIN+=("$(swift build -c release --triple "$a-apple-macosx13.0" --scratch-path ".build-$a" --show-bin-path)/SetRadio")
+done
+for b in "${BIN[@]}"; do [[ -n "$(find "$b" -mmin -30 2>/dev/null)" ]] || { echo "stale or missing binary: $b" >&2; exit 1; }; done
 APP=dist/SetRadio.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-lipo -create .build-arm64/arm64-apple-macosx/release/SetRadio .build-x86_64/x86_64-apple-macosx/release/SetRadio -output "$APP/Contents/MacOS/SetRadio"
+lipo -create "${BIN[@]}" -output "$APP/Contents/MacOS/SetRadio"
 # Version the copy inside the bundle, never the repo's Info.plist.
 cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"

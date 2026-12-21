@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 (2026-12-21)
+
+### Fixed
+- **Releases 0.2.0 to 0.2.2 shipped an old build of the app** because of a bug in the release script. Fixes from those versions, such as the version shown by `setradio doctor`, were missing from the download. 0.2.3 is built fresh, and the script now refuses to package a stale build.
+- The app is now really built for macOS 13 (Ventura). It was built for macOS 14 before, so Ventura users could not have started it.
+
 ## 0.2.2 (2026-12-21)
 
 ### Changed

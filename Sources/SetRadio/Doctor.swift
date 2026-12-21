@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 /// Fallback when there is no bundle Info.plist (a bare `swift build` binary).
-let appVersion = "0.2.0"
+let appVersion = "0.2.3"
 
 /// `setradio version` and `setradio doctor`: both run inside the CLI process, so they work when the app is not running.
 enum Doctor {
