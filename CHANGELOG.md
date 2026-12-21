@@ -1,0 +1,33 @@
+# Changelog
+
+## 0.2.0 (2026-12-21)
+
+### New
+- **First-run setup.** A short wizard in three steps:
+  1. Pick a few artists. Suggestions update after each pick, with names close to your picks and some that are different. "None of these" shows other names.
+  2. Optionally use your browser's YouTube login.
+  3. Play your first set.
+- **The first set plays at once.** SetRadio looks for a set as soon as you pick the first artist. The set plays while it downloads, so you don't wait for the whole file.
+- **A tidier menu.** Play/Pause, Skip, Love and Not for me are on top. Everything else moves into four submenus: This set, Up next, Add from clipboard, and SetRadio. All shortcuts still work.
+
+### Better
+- **Easier browser permission.** "Open Settings" goes straight to Privacy & Security → Files & Folders, with four short steps. In the terminal, `setradio login` errors link to the right settings page.
+- **Download feedback.** While the first set downloads, the menu bar says so.
+- **Less battery use:**
+  - Downloads run at background priority, mostly on the efficiency cores.
+  - The player wakes every 30 s instead of every 5 s.
+  - The state is saved every 5 minutes instead of every minute.
+  - Timers allow macOS to group wake-ups.
+  - Widget status checks no longer fill the log.
+
+### Raycast
+- **Now Playing widget.** No progress bar, and the title no longer repeats the channel name, so titles fit.
+- **Detail pane.** On by default, and Raycast remembers your choice.
+- **Errors.** "Can't reach YouTube" replaces yt-dlp's network error text.
+
+### For developers
+- `scripts/dev.sh` builds and runs "SetRadio Dev" next to the installed app. It has its own bundle ID and its own data folder (`.dev-home/`).
+
+## 0.1.0
+
+First release: a menu-bar radio that keeps 10–20 hours of DJ sets cached from YouTube's recommendations, with a quality filter, a CLI, a Raycast extension and a Homebrew cask.

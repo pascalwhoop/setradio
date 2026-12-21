@@ -9,13 +9,16 @@ V="${1:?usage: scripts/publish.sh <version>}"
 GH_USER="${GH_USER:-pascalwhoop}"
 export GH_TOKEN="${GH_TOKEN:-$(gh auth token -u "$GH_USER")}"
 
-[[ -z "$(git status --porcelain)" ]] || { echo "commit your changes first" >&2; exit 1; }
+[[ -z "$(git status --porcelain -- . ':!.pi' ':!assets/social')" ]] || { echo "commit your changes first" >&2; exit 1; }
+# Release notes: this version's section of CHANGELOG.md.
+NOTES=$(awk -v v="## $V" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+[[ -n "${NOTES//[[:space:]]/}" ]] || { echo "add a '## $V' section to CHANGELOG.md first" >&2; exit 1; }
 ./release.sh "$V"
 ZIP="dist/SetRadio-$V.zip"
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 
 git tag -a "v$V" -m "v$V" && git push -q origin "v$V"
-gh release create "v$V" "$ZIP" --repo "$GH_USER/setradio" --title "v$V" --generate-notes
+gh release create "v$V" "$ZIP" --repo "$GH_USER/setradio" --title "v$V" --notes "$NOTES"
 
 TAP=$(mktemp -d)
 gh repo clone "$GH_USER/homebrew-tap" "$TAP" -- -q
