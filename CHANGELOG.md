@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2026-12-21)
+
+### Fixed
+- `setradio doctor` and `setradio --version` showed 0.1.0 when started through PATH. They now show the installed version.
+- The Homebrew cask no longer prints a deprecation warning about its macOS requirement.
+
 ## 0.2.0 (2026-12-21)
 
 ### New

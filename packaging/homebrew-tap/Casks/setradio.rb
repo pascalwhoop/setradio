@@ -13,7 +13,7 @@ cask "setradio" do
   end
 
   depends_on formula: ["yt-dlp", "ffmpeg", "deno"]
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "SetRadio.app"
   binary "#{appdir}/SetRadio.app/Contents/MacOS/SetRadio", target: "setradio"
