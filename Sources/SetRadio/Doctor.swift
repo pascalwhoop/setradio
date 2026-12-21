@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 /// Fallback when there is no bundle Info.plist (a bare `swift build` binary).
-let appVersion = "0.1.0"
+let appVersion = "0.2.0"
 
 /// `setradio version` and `setradio doctor`: both run inside the CLI process, so they work when the app is not running.
 enum Doctor {
@@ -25,7 +25,11 @@ enum Doctor {
         }
         if let r = read(Bundle.main.infoDictionary) { return r }
         // .../SetRadio.app/Contents/MacOS/SetRadio -> .../Contents/Info.plist, also when reached through a symlink
-        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        // argv[0] is just "setradio" when found through PATH, so ask the system for the real executable path.
+        var size: UInt32 = 4096
+        var buf = [CChar](repeating: 0, count: Int(size))
+        let path = _NSGetExecutablePath(&buf, &size) == 0 ? String(cString: buf) : CommandLine.arguments[0]
+        let exe = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let plist = exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
         if let r = read(NSDictionary(contentsOf: plist) as? [String: Any]) { return r }
         return (appVersion, nil)
@@ -200,7 +204,11 @@ enum Doctor {
         // With a custom SETRADIO_HOME (tests, daemons) another SetRadio app may be running for a different data folder.
         let running = ProcessInfo.processInfo.environment["SETRADIO_HOME"] != nil ? nil
             : NSRunningApplication.runningApplications(withBundleIdentifier: "com.pascalwhoop.setradio").first?.bundleURL
-        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        // argv[0] is just "setradio" when found through PATH, so ask the system for the real executable path.
+        var size: UInt32 = 4096
+        var buf = [CChar](repeating: 0, count: Int(size))
+        let path = _NSGetExecutablePath(&buf, &size) == 0 ? String(cString: buf) : CommandLine.arguments[0]
+        let exe = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let bundle = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let target = running ?? (bundle.pathExtension == "app" ? bundle : exe)
         if let s = signing(target) {
