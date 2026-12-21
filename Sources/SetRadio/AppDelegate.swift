@@ -45,10 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// The first-run wizard: taste picks, optional YouTube login, then the first set downloads.
     @objc private func showWizard() {
         if wizard == nil {
-            wizard = WizardWindow(engine: engine, startEngine: { [weak self] in self?.startEngine() }) { [weak self] play in
+            wizard = WizardWindow(engine: engine, startEngine: { [weak self] in self?.startEngine() }) { [weak self] play, stream in
                 guard let self else { return }
                 self.startEngine()
-                if play { self.player.play() }
+                if let stream { self.player.playStream(stream) } else if play { self.player.play() }
                 self.wizard = nil
             }
         }

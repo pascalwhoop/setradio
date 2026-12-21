@@ -18,6 +18,7 @@ final class Player {
     private var wantPlay = false
     private var failStreak = 0
     private var statusObs: NSKeyValueObservation?
+    private var hlsLoader: HLS.Loader?
     /// state.json is rewritten at most this often while playing (and on pause, skip, sleep, quit).
     private var lastPersist = Date.distantPast
     private let persistEvery: TimeInterval = 60
@@ -75,6 +76,29 @@ final class Player {
             changed()
             return
         }
+        player.play()
+        changed()
+    }
+
+    /// First run: plays a set straight from YouTube while it downloads. Later launches use the cached file.
+    func playStream(_ s: YT.Stream) {
+        let id = s.track.id
+        engine.state.queue.removeAll { $0 == id }
+        engine.state.current = id
+        engine.state.position = 0
+        let loader = HLS.Loader(s.playlist)
+        hlsLoader = loader // the asset holds its delegate weakly
+        let item = AVPlayerItem(asset: loader.makeAsset(headers: s.headers))
+        player.replaceCurrentItem(with: item)
+        statusObs = item.observe(\.status) { [weak self] it, _ in
+            guard it.status == .failed else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.itemFailed(it, it.error) } }
+        }
+        loadArtwork(id)
+        pendingSeek = nil
+        wantPlay = true; failStreak = 0; waitingToPlay = false
+        log("streaming \(engine.title(id)) while it downloads")
+        engine.save()
         player.play()
         changed()
     }
@@ -159,6 +183,7 @@ final class Player {
             engine.state.position = 0
         }
         guard let id else { engine.save(); return false }
+        hlsLoader = nil
         let item = AVPlayerItem(url: Paths.audio(id))
         player.replaceCurrentItem(with: item)
         statusObs = item.observe(\.status) { [weak self] it, _ in
@@ -208,6 +233,7 @@ final class Player {
     /// A broken file (corrupt or partial m4a): log, delete it, go to the next set. Gives up after 3 in a row.
     private func itemFailed(_ item: AVPlayerItem?, _ err: Any?) {
         guard let item, item === player.currentItem, let id = engine.state.current else { return }
+        if hlsLoader != nil { streamFailed(id, err ?? item.error); return }
         log("playback failed for \(engine.title(id)): \(String(describing: err ?? item.error)); dropping it")
         statusObs = nil
         player.replaceCurrentItem(with: nil)
@@ -221,6 +247,24 @@ final class Player {
             engine.save()
             changed(); engine.kick()
             return
+        }
+        if load(autoplay: wantPlay) { if wantPlay { player.play() } } else if wantPlay { waitingToPlay = true }
+        engine.kick()
+        changed()
+    }
+
+    /// A streamed set failed (network, or its URL expired while paused). Continue from the cached
+    /// file if the download has finished; otherwise move on and leave the download alone.
+    private func streamFailed(_ id: String, _ err: Any?) {
+        hlsLoader = nil
+        statusObs = nil
+        engine.state.position = max(engine.state.position, elapsed)
+        player.replaceCurrentItem(with: nil)
+        if FileManager.default.fileExists(atPath: Paths.audio(id).path) {
+            log("stream of \(engine.title(id)) stopped; continuing from the cached file")
+        } else {
+            log("stream of \(engine.title(id)) failed (\(String(describing: err))); skipping to the next set")
+            engine.state.current = nil; engine.state.position = 0
         }
         if load(autoplay: wantPlay) { if wantPlay { player.play() } } else if wantPlay { waitingToPlay = true }
         engine.kick()

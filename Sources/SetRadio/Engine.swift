@@ -466,6 +466,26 @@ final class Engine {
         return nil
     }
 
+    /// A set to play right away from YouTube (first run). Records its metadata and starts caching it.
+    func stream(_ id: String) async throws -> YT.Stream {
+        var s = try await yt.streamInfo(id)
+        s.playlist = try await HLS.playlist(for: s.url, headers: s.headers)
+        state.tracks[id] = s.track
+        cacheInBackground(id)
+        return s
+    }
+
+    /// Downloads a set that plays from its stream, so a restart resumes it from disk. Doesn't queue it.
+    func cacheInBackground(_ id: String) {
+        guard !inFlight.contains(id), !FileManager.default.fileExists(atPath: Paths.audio(id).path) else { return }
+        inFlight.insert(id)
+        Task {
+            defer { inFlight.remove(id) }
+            do { _ = try await yt.downloadAudio(id); log("cached the streamed set \(title(id))") }
+            catch { log("caching \(id) failed: \(error)") }
+        }
+    }
+
     /// A set you picked or someone sent you: download it now, put it first in the queue,
     /// and seed from it. Ignores the length/genre filters (you chose it).
     func enqueueNext(fromText text: String) async -> String {

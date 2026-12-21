@@ -230,6 +230,34 @@ struct YT {
         return n * days
     }
 
+    /// A set's direct audio URL, so it can play while it downloads.
+    struct Stream: Sendable {
+        let track: Track
+        let url: URL
+        let headers: [String: String]
+        /// HLS playlist over the stream's fragments (see `HLS`).
+        var playlist = ""
+    }
+
+    /// The same m4a format `downloadAudio` fetches, as a URL (with the headers it needs) plus the set's metadata.
+    func streamInfo(_ id: String) async throws -> Stream {
+        let args = common + ["--no-playlist", "-f", "bestaudio[ext=m4a]/140",
+                             "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s",
+                             "--print", "%(url)s", "--print", "%(http_headers)j",
+                             "https://www.youtube.com/watch?v=\(id)"]
+        let (out, err, code) = try await run(args, timeout: 60)
+        if code != 0 { throw YTError.failed(code, String(err.suffix(400))) }
+        let lines = String(decoding: out, as: UTF8.self).split(separator: "\n").map(String.init)
+        guard lines.count >= 3, let url = URL(string: lines[1]), url.scheme == "https" else {
+            throw YTError.failed(0, "no stream URL for \(id)")
+        }
+        let p = lines[0].split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        let track = Track(id: id, title: p.count == 4 ? p[3] : id, duration: p.count == 4 ? Double(p[1]) ?? 0 : 0,
+                          channel: p.count == 4 && p[2] != "NA" ? p[2] : nil)
+        let headers = (try? JSONSerialization.jsonObject(with: Data(lines[2].utf8)) as? [String: String]) ?? [:]
+        return Stream(track: track, url: url, headers: headers)
+    }
+
     /// Downloads the m4a audio stream (AAC, plays natively in AVFoundation) into the cache.
     func downloadAudio(_ id: String) async throws -> URL {
         let tmpl = Paths.cache.appendingPathComponent("%(id)s.%(ext)s").path

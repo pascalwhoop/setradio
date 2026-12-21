@@ -114,15 +114,21 @@ final class WizardModel: ObservableObject {
     @Published var browser = "brave"
     @Published var checking = false
     @Published var loginMessage: String?
-    @Published var progress: Double? = nil
-    @Published var headline = "Getting your first set ready"
-    @Published var status = "Finding sets you'll like…"
+    @Published var headline = "Finding your first set…"
+    @Published var status = "This takes a few seconds."
     @Published var ready = false
+    /// The set to start with: plays from YouTube right away while it downloads.
+    @Published private(set) var first: YT.Stream?
+    /// The pick the first set came from, shown under its title.
+    @Published private(set) var firstFrom: String?
 
     let browsers: [(id: String, name: String)]
     private let engine: Engine
     private let onDone: () -> Void
     private var resolveTask: Task<[String], Never>?
+    /// Started on the very first pick, so the first set is ready by the time the person gets to step 3.
+    private var earlyTask: Task<YT.Stream?, Never>?
+    private var earlyPick: String?
     private(set) var applied = false
 
     init(engine: Engine, onDone: @escaping () -> Void) {
@@ -151,6 +157,7 @@ final class WizardModel: ObservableObject {
 
     func toggle(_ name: String) {
         if picks.contains(name) { picks.removeAll { $0 == name } } else { picks.append(name); hidden.remove(name) }
+        if earlyTask == nil, picks.count == 1 { startEarly(picks[0]) }
         recompute()
     }
 
@@ -167,6 +174,17 @@ final class WizardModel: ObservableObject {
         sections = s.sections
         avenues = s.avenues
         fresh = Set(s.sections.filter { !$0.isPicks }.flatMap(\.names)).subtracting(before)
+    }
+
+    /// Finds a set for the first pick and starts downloading it while the person keeps picking.
+    private func startEarly(_ name: String) {
+        guard let q = TasteMap.byName[name]?.query else { return }
+        earlyPick = name
+        earlyTask = Task { [engine] in
+            // One of the top 3 at random, so the same pick doesn't always give the same set.
+            guard let id = try? await engine.searchSets(q, limit: 3).randomElement()?.id else { return nil }
+            return try? await engine.stream(id)
+        }
     }
 
     /// Leaving the taste step: find one real set per pick on YouTube while the person looks at the login step.
@@ -214,54 +232,44 @@ final class WizardModel: ObservableObject {
     }
 
     private func apply() async {
-        // Start from a random pick, not always the first one clicked.
-        var ids = (await resolveTask?.value ?? []).shuffled()
+        let ids = (await resolveTask?.value ?? []).shuffled()
         let pasted = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        var pastedVideo: String?
         if playlistID(from: pasted) != nil { _ = engine.addSeed(fromText: pasted) }
-        else if let v = videoID(from: pasted) { ids.insert(v, at: 0) }
+        else if let v = videoID(from: pasted) { pastedVideo = v }
         // Every found set is a loved seed (weight 3): the station keeps coming back to each avenue.
-        for id in ids where !engine.state.loved.contains(id) { engine.state.loved.append(id) }
+        for id in ([pastedVideo].compactMap { $0 } + ids) where !engine.state.loved.contains(id) { engine.state.loved.append(id) }
         engine.save()
         log("wizard: picks \(picks), seeds \(ids)")
-        guard let first = ids.first else {
-            status = "Couldn't reach YouTube search. Starting from a few well-known sets instead…"
-            onDone()
+
+        // The first set: the pasted video, else the one found on the first pick, else any pick's.
+        var s: YT.Stream?
+        if let v = pastedVideo { s = try? await engine.stream(v); firstFrom = s == nil ? nil : "your link" }
+        if s == nil, let p = earlyPick, picks.contains(p), let e = await earlyTask?.value { s = e; firstFrom = p }
+        if s == nil {
+            for id in ids {
+                if let x = try? await engine.stream(id) { s = x; firstFrom = nil; break }
+            }
+        }
+        onDone() // the station starts filling the queue now
+        guard let s else {
+            status = "Couldn't reach YouTube. Waiting for the first download instead…"
             await waitForQueue()
             return
         }
-        let title = engine.state.tracks[first]?.title ?? "your first set"
-        let expected = max(1, (engine.state.tracks[first]?.duration ?? 0) * 16_200) // m4a 140 ≈ 129 kbit/s
-        status = "Downloading “\(title)”"
-        let poll = Task { [weak self] in
-            while !Task.isCancelled {
-                let bytes = ((try? FileManager.default.contentsOfDirectory(at: Paths.cache, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
-                    .filter { $0.lastPathComponent.hasPrefix(first) }
-                    .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-                if expected > 1, bytes > 0 { self?.progress = min(0.99, Double(bytes) / expected) }
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-        }
-        let r = await engine.enqueueNext(fromText: first)
-        poll.cancel()
-        onDone() // the normal refill starts now, after the first set, so it doesn't slow that one down
-        if r.hasPrefix("Up next") || r == "Already playing" {
-            finish(title: title)
-        } else {
-            status = "\(r). Trying the next pick…"
-            await waitForQueue()
-        }
+        if !engine.state.loved.contains(s.track.id) { engine.state.loved.append(s.track.id) }
+        engine.steer(s.track.id) // its Up Next mix comes soon after it
+        engine.save()
+        first = s
+        headline = "Your first set is ready"
+        status = "It plays right away while it downloads. Sets from your other picks are downloading in the background."
+        ready = true
     }
 
     private func waitForQueue() async {
-        progress = nil
         while engine.state.queue.isEmpty { try? await Task.sleep(for: .seconds(1)) }
-        finish(title: engine.state.tracks[engine.state.queue[0]]?.title ?? "your first set")
-    }
-
-    private func finish(title: String) {
-        progress = 1
         headline = "Your first set is ready"
-        status = "\(title). More sets keep downloading in the background."
+        status = "\(engine.title(engine.state.queue[0])). More sets keep downloading in the background."
         ready = true
     }
 }
@@ -510,26 +518,53 @@ struct WizardView: View {
         VStack(alignment: .leading, spacing: 0) {
             eyebrow(3)
             Spacer()
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text(model.headline).font(.system(size: 30, weight: .bold))
-                Group {
-                    if let p = model.progress { ProgressView(value: p) } else { ProgressView().progressViewStyle(.linear) }
+                HStack(spacing: 18) {
+                    Group {
+                        if let id = model.first?.track.id {
+                            AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")) { img in
+                                img.resizable().scaledToFill()
+                            } placeholder: { Palette.line }
+                        } else {
+                            Palette.line
+                        }
+                    }
+                    .frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let t = model.first?.track {
+                            Text(t.title).font(.system(size: 17, weight: .semibold)).lineLimit(3)
+                            Text(([t.channel, t.duration > 0 ? fmtDuration(t.duration) : nil,
+                                   model.firstFrom.map { "from your pick \($0)" }].compactMap { $0 }).joined(separator: " · "))
+                                .font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(2)
+                        } else if model.ready {
+                            Text("Up next in SetRadio").font(.system(size: 17, weight: .semibold))
+                        } else {
+                            ProgressView().controlSize(.small)
+                            Text("Searching YouTube…").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { close(true) } label: {
+                        Image(systemName: "play.fill").font(.system(size: 24)).foregroundStyle(Palette.onAccent)
+                            .offset(x: 2).frame(width: 64, height: 64).background(Circle().fill(Palette.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(model.ready ? 1 : 0.35)
+                    .disabled(!model.ready)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityLabel("Play")
                 }
-                .tint(Palette.accent)
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Palette.field))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.line))
                 Text(model.status).font(.system(size: 14)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 40, alignment: .top)
             }
             Spacer()
-            HStack(alignment: .center) {
-                Text("You can close this window. SetRadio keeps working from the menu bar.")
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted).frame(maxWidth: 300, alignment: .leading)
-                Spacer()
-                Button("Let's go") { close(true) }
-                    .buttonStyle(PillButton(enabled: model.ready))
-                    .disabled(!model.ready)
-                    .keyboardShortcut(.defaultAction)
-            }
+            Text("You can close this window. SetRadio keeps playing from the menu bar.")
+                .font(.system(size: 13)).foregroundStyle(Palette.muted)
         }
     }
 }
@@ -540,10 +575,10 @@ struct WizardView: View {
 final class WizardWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let model: WizardModel
-    private let onClose: (_ play: Bool) -> Void
+    private let onClose: (_ play: Bool, _ stream: YT.Stream?) -> Void
     private var play = false
 
-    init(engine: Engine, startEngine: @escaping () -> Void, onClose: @escaping (_ play: Bool) -> Void) {
+    init(engine: Engine, startEngine: @escaping () -> Void, onClose: @escaping (_ play: Bool, _ stream: YT.Stream?) -> Void) {
         model = WizardModel(engine: engine, onDone: startEngine)
         self.onClose = onClose
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 660),
@@ -572,6 +607,6 @@ final class WizardWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         // Closed before the picks were applied: start the station from the defaults anyway.
-        if !model.applied { onClose(false) } else { onClose(play) }
+        if !model.applied { onClose(false, nil) } else { onClose(play, play ? model.first : nil) }
     }
 }
