@@ -101,16 +101,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
+    static let isDev = Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true
+
     private func refreshIcon() {
         guard let b = statusItem?.button else { return }
         let name = player.waitingToPlay ? "arrow.down.circle" : player.isPlaying ? "waveform.circle.fill" : "waveform.circle"
         b.image = NSImage(systemSymbolName: name, accessibilityDescription: "SetRadio")
         // Play was pressed but nothing is downloaded yet (first run takes minutes): say so next to the icon.
         let waiting = player.waitingToPlay
-        b.title = waiting ? " Getting your first set…" : ""
-        b.imagePosition = waiting ? .imageLeft : .imageOnly
-        statusItem.length = waiting ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        b.toolTip = player.currentTrack.map { "\($0.title)\n\(statusLine())" } ?? statusLine()
+        // The dev build (scripts/dev.sh) wears a "DEV" label so it can't be mistaken for the installed app.
+        let label = (Self.isDev ? " DEV" : "") + (waiting ? " Getting your first set…" : "")
+        b.title = label
+        b.imagePosition = label.isEmpty ? .imageOnly : .imageLeft
+        statusItem.length = label.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        let tip = player.currentTrack.map { "\($0.title)\n\(statusLine())" } ?? statusLine()
+        b.toolTip = Self.isDev ? "SetRadio DEV (\(Doctor.versionLine()))\n" + tip : tip
     }
 
     private func statusLine() -> String {
@@ -170,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             .separator(),
             item("Show cache & log in Finder", #selector(openFolder), ""),
             item("Help & CLI…", #selector(openHelp), ""),
-            info(Doctor.versionLine()),
+            info(Doctor.versionLine() + (Self.isDev ? " · DEV build" : "")),
         ]))
         menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
     }
