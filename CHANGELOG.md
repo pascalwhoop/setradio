@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+### Added
+- **Your song library.** SetRadio reads a set's tracklist from its description or comments and shows the song that's playing.
+- **Save this song** in the menu, in Raycast and as `setradio save`. ♥ Love saves the current song too.
+- `setradio songs`, `setradio tracklist` and `setradio export`, plus a Songs menu and a Raycast list, with links to the moment in the set, Beatport, Bandcamp and Apple Music.
+- Songs from sets you finished earlier are added in the background.
+
 ## 0.2.3 (2026-12-21)
 
 ### Fixed

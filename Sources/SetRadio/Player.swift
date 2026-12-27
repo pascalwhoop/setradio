@@ -18,6 +18,10 @@ final class Player {
     private var wantPlay = false
     private var failStreak = 0
     private var statusObs: NSKeyValueObservation?
+    /// Where playback was at the last look, to count what was actually heard per song.
+    private var mark: (id: String, position: Double, time: Date)?
+    private var boundaryObs: Any?
+    private var boundaryKey = ""
     private var hlsLoader: HLS.Loader?
     /// state.json is rewritten at most this often while playing (and on pause, skip, sleep, quit).
     private var lastPersist = Date.distantPast
@@ -50,6 +54,8 @@ final class Player {
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.didWake() }
         }
+        // Async: the book also changes from inside sample() and advance().
+        engine.songs.onChange = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed() } } }
         watchOutputDevice()
         setupRemoteCommands()
         _ = load(autoplay: false) // resume where we left off, paused
@@ -62,6 +68,51 @@ final class Player {
         if let p = pendingSeek { return p }
         let t = player.currentTime().seconds
         return t.isFinite ? t : engine.state.position
+    }
+
+    // MARK: songs
+
+    /// The track playing now, when the set has a tracklist.
+    var currentCue: Cue? { currentID.flatMap { engine.songs.book.cue($0, at: elapsed) } }
+
+    /// Credits the time since the last look to the track it was spent in. Seeks reset the mark.
+    private func sample() {
+        guard let id = currentID, player.currentItem != nil, pendingSeek == nil else { mark = nil; return }
+        let pos = elapsed, now = Date()
+        let last = mark
+        mark = (id, pos, now) // first: counting can call back into here
+        if let m = last, m.id == id {
+            let d = pos - m.position
+            if d > 0, d <= now.timeIntervalSince(m.time) + 2 { engine.songs.heard(id, from: m.position, to: pos) }
+        }
+    }
+
+    /// Wakes up exactly at track changes, so Now Playing and the counts follow without polling.
+    private func watchTrackChanges() {
+        let cues = currentID.flatMap { engine.songs.book.tracklists[$0]?.cues } ?? []
+        let key = "\(currentID ?? "-") \(cues.count) \(player.currentItem.map { ObjectIdentifier($0).hashValue } ?? 0)"
+        guard key != boundaryKey else { return }
+        boundaryKey = key
+        if let o = boundaryObs { player.removeTimeObserver(o); boundaryObs = nil }
+        let times = cues.filter { $0.start > 0 }.map { NSValue(time: CMTime(seconds: $0.start, preferredTimescale: 600)) }
+        guard !times.isEmpty, player.currentItem != nil else { return }
+        boundaryObs = player.addBoundaryTimeObserver(forTimes: times, queue: .main) { [weak self] in
+            MainActor.assumeIsolated { self?.sample(); self?.changed() }
+        }
+    }
+
+    /// Saves the song playing now (or at least this moment). Returns its name if known.
+    @discardableResult
+    func saveSong() -> String? {
+        guard let id = currentID, player.currentItem != nil else { return nil }
+        engine.fetchTracklist(id)
+        return engine.songs.saveMoment(set: id, setTitle: engine.title(id), position: elapsed)
+    }
+
+    /// ♥ loves the set and, when the tracklist names it, saves the song that made you press it.
+    func love(_ id: String) {
+        engine.love(id)
+        if id == currentID, currentCue?.title != nil { saveSong() }
     }
 
     // MARK: transport
@@ -110,6 +161,7 @@ final class Player {
         waitingToPlay = false
         player.pause()
         savePosition()
+        mark = nil
         changed()
     }
 
@@ -117,8 +169,10 @@ final class Player {
         var target = max(0, elapsed + secs)
         // Past the end: land 2s before it and let the normal end-of-set rollover happen.
         if let d = currentTrack?.duration, d > 0 { target = min(target, d - 2) }
+        sample()
+        mark = nil
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { [weak self] _ in
-            DispatchQueue.main.async { self?.savePosition(); self?.changed() }
+            DispatchQueue.main.async { self?.mark = nil; self?.savePosition(); self?.changed() }
         }
     }
 
@@ -158,6 +212,10 @@ final class Player {
         if let cur = engine.state.current {
             let dur = engine.state.tracks[cur]?.duration ?? 0
             let mostlyHeard = dur > 0 && elapsed / dur >= 0.8
+            sample()
+            if !finished && !mostlyHeard && player.currentItem != nil { engine.songs.skipped(cur, at: elapsed) }
+            engine.songs.save()
+            mark = nil
             engine.state.current = nil
             engine.state.position = 0
             player.replaceCurrentItem(with: nil)
@@ -212,12 +270,14 @@ final class Player {
         guard engine.state.current != nil, player.currentItem != nil else { return }
         engine.state.position = elapsed
         if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
+        sample()
         if Date().timeIntervalSince(lastPersist) >= persistEvery { persist() }
     }
 
     private func persist() {
         lastPersist = Date()
         engine.save(prune: false)
+        engine.songs.save()
     }
 
     /// Persist now (pause, skip, sleep, quit).
@@ -225,6 +285,7 @@ final class Player {
         guard engine.state.current != nil, player.currentItem != nil else { return }
         engine.state.position = elapsed
         if let cur = engine.state.current { engine.noteListening(cur, seconds: elapsed) }
+        sample()
         persist()
         updateNowPlaying()
     }
@@ -350,6 +411,9 @@ final class Player {
     }
 
     private func changed() {
+        if isPlaying, let id = currentID { engine.fetchTracklist(id) }
+        watchTrackChanges()
+        sample()
         updateNowPlaying()
         onChange?()
     }
@@ -378,8 +442,11 @@ final class Player {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.player.seek(to: CMTime(seconds: pos, preferredTimescale: 600))
-                    self.savePosition()
+                    self.sample()
+                    self.mark = nil
+                    self.player.seek(to: CMTime(seconds: pos, preferredTimescale: 600)) { [weak self] _ in
+                        DispatchQueue.main.async { self?.mark = nil; self?.savePosition(); self?.changed() }
+                    }
                 }
             }
             return .success
@@ -401,6 +468,11 @@ final class Player {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
+        if let c = currentCue, let song = c.title {
+            info[MPMediaItemPropertyTitle] = song
+            info[MPMediaItemPropertyArtist] = c.artist ?? t.channel ?? "SetRadio"
+            info[MPMediaItemPropertyAlbumTitle] = t.title
+        }
         if let img = artwork, artworkID == currentID {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
         }

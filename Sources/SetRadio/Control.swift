@@ -48,6 +48,11 @@ let commandSpecs: [CommandSpec] = [
     .init(name: "login", args: "[browser[+keyring][:profile][::container]] [--check]", help: "Personal recommendations: read your YouTube login from a browser (brave, chrome, edge, firefox, safari, ...). Switching asks you in a dialog first. --check tests without switching."),
     .init(name: "logout", args: "", help: "Back to anonymous recommendations (stops reading browser cookies)."),
     .init(name: "config", args: "[key [json-value]]", help: "Show config, one key, or set a key live (value parsed as JSON, else string). Not settable here: cookiesFromBrowser (use login/logout), ytdlpPath, markWatched (edit config.json)."),
+    .init(name: "save", args: "", help: "Save the song playing now (the moment is kept even if no tracklist names it)."),
+    .init(name: "unsave", args: "", help: "Undo the latest save."),
+    .init(name: "songs", args: "[recent|heard|saved] [limit=30]", help: "Your song library from the tracklists of sets you played: what you heard and saved, with links."),
+    .init(name: "tracklist", args: "[id|url]", help: "Tracklist of a set (default: current), from its description or comments."),
+    .init(name: "export", args: "[csv|md]", help: "Write the song library to a file in the data folder and print its path."),
     .init(name: "refill", args: "", help: "Run the cache/refill loop now."),
     .init(name: "log", args: "[lines=50]", help: "Tail of the app log."),
     .init(name: "quit", args: "", help: "Save state and quit the app."),
@@ -74,7 +79,7 @@ final class Control {
                   let cmd = obj["cmd"] as? String else { throw Failure(message: "expected {\"cmd\": ..., \"args\": [...]}") }
             let args = (obj["args"] as? [Any])?.map { "\($0)" } ?? []
             // Widgets read status and queue every minute: logging those would only fill the log.
-            if !["status", "queue", "history", "why", "doctor", "version"].contains(cmd) {
+            if !["status", "queue", "history", "why", "doctor", "version", "songs", "tracklist"].contains(cmd) {
                 log("cli: \(cmd) \(args.joined(separator: " "))")
             }
             reply = ["ok": true, "result": try await run(cmd, args)]
@@ -109,6 +114,16 @@ final class Control {
         return d
     }
 
+    func songDict(_ s: Song) -> [String: Any] {
+        var d: [String: Any] = ["name": s.name, "saved": s.saved, "plays": s.plays, "skips": s.skips,
+                                "sets": s.sets.count, "set_id": s.set, "set_title": s.setTitle,
+                                "position_s": Int(s.position), "listen": s.listenURL.absoluteString]
+        if let u = s.beatport { d["beatport"] = u.absoluteString }
+        if let u = s.bandcamp { d["bandcamp"] = u.absoluteString }
+        if let u = s.appleMusic { d["apple_music"] = u.absoluteString }
+        return d
+    }
+
     func status() -> [String: Any] {
         var s: [String: Any] = [
             "playing": player.isPlaying,
@@ -124,6 +139,9 @@ final class Control {
             var cur = trackDict(id)
             cur["position_s"] = Int(player.elapsed)
             cur["loved"] = engine.isLoved(id)
+            if let c = player.currentCue, let name = c.name {
+                cur["song"] = ["name": name, "start_s": Int(c.start)] as [String: Any]
+            }
             s["current"] = cur
         }
         return s
@@ -208,9 +226,37 @@ final class Control {
             return ["banned": info]
         case "unban":
             let v = try id(a); engine.unban(v); return ["unbanned": v]
+        case "save":
+            guard let v = player.currentID else { throw Failure(message: "nothing is playing") }
+            let pos = Int(player.elapsed)
+            let name = player.saveSong()
+            var r: [String: Any] = ["position_s": pos, "set": trackDict(v)]
+            if let name { r["song"] = name }
+            return r
+        case "unsave":
+            guard let m = engine.songs.unsave() else { throw Failure(message: "nothing saved yet") }
+            return ["removed": engine.songs.book.savedCue(m)?.name ?? "\(m.setTitle) at \(fmtDuration(m.position))"]
+        case "songs":
+            let sort = a.first.flatMap(SongSort.init)
+            if let first = a.first, sort == nil, Int(first) == nil { throw Failure(message: "usage: songs [recent|heard|saved] [limit]") }
+            let n = a.last.flatMap(Int.init) ?? 30
+            return engine.songs.book.library(sort ?? .recent).prefix(max(0, n)).map(songDict)
+        case "tracklist":
+            let v = try id(a, defaultCurrent: true)
+            if engine.songs.needsTracklist(v) { await engine.songs.fetch(v, title: engine.title(v), ytdlp: engine.yt.exe) }
+            guard let l = engine.songs.book.tracklists[v] else { throw Failure(message: "couldn't fetch the tracklist (or it is being fetched); try again shortly") }
+            return ["set": trackDict(v), "source": l.source,
+                    "tracks": l.cues.map { ["start_s": Int($0.start), "name": $0.name ?? "ID"] as [String: Any] }]
+        case "export":
+            let format = a.first ?? "csv"
+            guard ["csv", "md"].contains(format) else { throw Failure(message: "usage: export [csv|md]") }
+            let songs = engine.songs.book.library(.recent)
+            let url = Paths.home.appendingPathComponent("library.\(format)")
+            try (format == "csv" ? SongBook.csv(songs) : SongBook.markdown(songs)).write(to: url, atomically: true, encoding: .utf8)
+            return ["path": url.path, "songs": songs.count]
         case "love":
             let v = try id(a, defaultCurrent: true)
-            engine.love(v)
+            player.love(v)
             return ["loved": trackDict(v), "note": "its mix is being fetched; best match will be queued next"]
         case "unlove":
             let v = try id(a); engine.unlove(v); return ["unloved": v]
@@ -564,6 +610,7 @@ enum Render {
             out.append("\(state): \(c["title"] as? String ?? "?")\(ch)")
             let loved = (c["loved"] as? Bool ?? false) ? "  ♥ loved" : ""
             out.append("  \(dur(c["position_s"])) / \(dur(c["duration_s"]))  \(c["id"] as? String ?? "")\(loved)")
+            if let s = c["song"] as? [String: Any] { out.append("  ♪ \(s["name"] as? String ?? "")") }
         } else {
             out.append("\(state): nothing loaded")
         }
@@ -587,6 +634,28 @@ enum Render {
         switch cmd {
         case "status", "play", "pause", "toggle", "skip", "seek", "jump", "refill":
             return (result as? [String: Any]).map(status) ?? ""
+        case "save":
+            let r = result as? [String: Any] ?? [:]
+            let set = r["set"] as? [String: Any] ?? [:]
+            if let s = r["song"] as? String { return "Saved: \(s)" }
+            return "Saved this moment (\(dur(r["position_s"])) of \(set["title"] as? String ?? "the set")). No song name known."
+        case "unsave":
+            return "Removed: \((result as? [String: Any])?["removed"] ?? "")"
+        case "songs":
+            let songs = result as? [[String: Any]] ?? []
+            if songs.isEmpty { return "No songs yet. They appear as you listen to sets with tracklists." }
+            return songs.map { s in
+                let heard = (s["plays"] as? Int ?? 0) > 1 ? "  ×\(s["plays"]!)" : ""
+                return "\(s["saved"] as? Bool == true ? "♥" : " ") \(s["name"] ?? "")\(heard)\n      \(s["set_title"] ?? "")  \(s["listen"] ?? "")"
+            }.joined(separator: "\n")
+        case "tracklist":
+            let r = result as? [String: Any] ?? [:]
+            let tracks = r["tracks"] as? [[String: Any]] ?? []
+            if tracks.isEmpty { return "No tracklist found in the description or comments." }
+            return (["From the \(r["source"] ?? "")."] + tracks.map { "\(dur($0["start_s"]).leftPad(8))  \($0["name"] ?? "")" }).joined(separator: "\n")
+        case "export":
+            let r = result as? [String: Any] ?? [:]
+            return "\(r["songs"] ?? 0) songs written to \(r["path"] ?? "")"
         case "queue":
             return list(result, empty: "Queue is empty.", prefix: { i, _ in "\(String(i).leftPad(2))  " })
         case "candidates":

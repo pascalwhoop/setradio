@@ -6,6 +6,8 @@ import Network
 final class Engine {
     private(set) var config = Config()
     var state = State()
+    let songs = Songs()
+    private var backfilling = false
     private var rawActivity = "Idle"
     /// A broken config.json or state.json, shown instead of the activity until it is fixed.
     private var configError: String?
@@ -355,6 +357,31 @@ final class Engine {
         state.tracks = state.tracks.filter { keep.contains($0.key) }
     }
 
+    // MARK: songs
+
+    /// The tracklist of the set you're listening to.
+    func fetchTracklist(_ id: String) {
+        guard songs.needsTracklist(id) else { return }
+        let name = title(id)
+        Task { await songs.fetch(id, title: name, ytdlp: ytdlpExe) }
+    }
+
+    /// Fills the song library from sets you already finished: one request every 3 minutes, newest first.
+    func backfillTracklists() {
+        guard !backfilling else { return }
+        backfilling = true
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(180), tolerance: .seconds(60))
+                if !online || downloadPausedUntil.map({ Date() < $0 }) == true { continue }
+                // Only sets never looked at: retries are for the set you're playing.
+                if let id = state.finished.reversed().first(where: { songs.book.tracklists[$0] == nil && songs.needsTracklist($0) }) {
+                    await songs.fetch(id, title: title(id), ytdlp: ytdlpExe, countAsHeard: true)
+                }
+            }
+        }
+    }
+
     // MARK: queue
 
     var cachedSeconds: Double {
@@ -650,6 +677,7 @@ final class Engine {
     // MARK: the loop
 
     func start() {
+        backfillTracklists()
         Task { [weak self] in
             while let self {
                 await self.tick()

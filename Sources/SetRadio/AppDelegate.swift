@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var flash: String?
+    private var confirmation: String?
     private var control: Control?
     private var server: ControlServer?
     private var wizard: WizardWindow?
@@ -67,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             case "skip": player.skip()
             case "ban": player.skip(ban: true)
             case "love": love()
+            case "save": saveSong()
             case "fwd": player.jump(300)
             case "back": player.jump(-300)
             case "next":  // setradio://next?url=<youtube link>
@@ -110,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // Play was pressed but nothing is downloaded yet (first run takes minutes): say so next to the icon.
         let waiting = player.waitingToPlay
         // The dev build (scripts/dev.sh) wears a "DEV" label so it can't be mistaken for the installed app.
-        let label = (Self.isDev ? " DEV" : "") + (waiting ? " Getting your first set…" : "")
+        let label = (Self.isDev ? " DEV" : "") + (waiting ? " Getting your first set…" : confirmation ?? "")
         b.title = label
         b.imagePosition = label.isEmpty ? .imageOnly : .imageLeft
         statusItem.length = label.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
@@ -132,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             head.image = player.artwork.map(Self.rounded)
             menu.addItem(head)
             menu.addItem(info("\(fmtDuration(player.elapsed)) / \(fmtDuration(t.duration))\(t.channel.map { " · \($0)" } ?? "")"))
+            if let name = player.currentCue?.name { menu.addItem(info("♪ " + String(name.prefix(70)))) }
         } else {
             menu.addItem(info(player.waitingToPlay ? "Downloading the first set…" : "Nothing loaded yet"))
         }
@@ -142,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let id = player.currentID {
             menu.addItem(item(engine.isLoved(id) ? "♥ Loved" : "♥ Love", #selector(love), "l"))
         }
+        if player.currentID != nil { menu.addItem(item("Save this song", #selector(saveSong), "s")) }
         menu.addItem(item("Not for me", #selector(ban), "x"))
         menu.addItem(submenu("This set", [
             item("Jump +5 min", #selector(fwd), "]"),
@@ -163,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             item("Play copied YouTube link next", #selector(playClipboardNext), "p"),
             item("Steer from copied YouTube link", #selector(seedFromClipboard), "v"),
         ]))
+        menu.addItem(submenu("Songs", songItems()))
         if let f = flash { menu.addItem(info(f)); flash = nil }
         menu.addItem(.separator())
 
@@ -178,6 +183,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             info(Doctor.versionLine() + (Self.isDev ? " · DEV build" : "")),
         ]))
         menu.addItem(item("Quit SetRadio", #selector(quit), "q"))
+    }
+
+    private func songItems() -> [NSMenuItem] {
+        let songs = engine.songs.book.library(.saved).prefix(15)
+        var items: [NSMenuItem] = songs.map { s in
+            var links: [(String, URL?)] = [("Hear it in the set", s.listenURL), ("Find on Beatport", s.beatport),
+                                           ("Find on Bandcamp", s.bandcamp), ("Find on Apple Music", s.appleMusic)]
+            links.removeAll { $0.1 == nil }
+            return submenu(String(s.name.prefix(60)), links.map { title, url in
+                let mi = item(title, #selector(openLink(_:)), "")
+                mi.representedObject = url
+                return mi
+            })
+        }
+        if items.isEmpty { items.append(info("No saved songs yet")) }
+        items.append(.separator())
+        items.append(item("Export all songs…", #selector(exportSongs), ""))
+        return items
+    }
+
+    @objc private func openLink(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        if url.host == "www.youtube.com" { player.pause() }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func exportSongs() {
+        let url = Paths.home.appendingPathComponent("library.csv")
+        try? SongBook.csv(engine.songs.book.library(.recent)).write(to: url, atomically: true, encoding: .utf8)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// A short note next to the icon: the menu is closed by the time you'd look.
+    @objc private func saveSong() {
+        let name = player.saveSong()
+        confirmation = name.map { " ✓ " + String($0.prefix(40)) } ?? " ✓ Moment saved"
+        refreshIcon()
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            confirmation = nil
+            refreshIcon()
+        }
     }
 
     private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
@@ -213,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func togglePlay() { player.toggle() }
     @objc private func skip() { player.skip() }
     @objc private func ban() { player.skip(ban: true) }
-    @objc private func love() { if let id = player.currentID { engine.love(id) } }
+    @objc private func love() { if let id = player.currentID { player.love(id) } }
     @objc private func fwd() { player.jump(300) }
     @objc private func back() { player.jump(-300) }
     @objc private func playNow(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { player.playNow(id) } }

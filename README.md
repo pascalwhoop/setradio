@@ -30,7 +30,7 @@ The `setradio` command is installed into the Homebrew prefix (`/opt/homebrew/bin
 ### Menu bar
 
 - **Left-click** the icon: play / pause. It resumes where you stopped, also after a restart.
-- **Right-click**: play/pause, skip, love and "Not for me" on top. Submenus: **This set** (jump ±5 min, open on YouTube), **Up next** (status and queue), **Add from clipboard** (play a copied link next, or steer from it), **SetRadio** (settings, open at login, set up again, help).
+- **Right-click**: play/pause, skip, love, "Save this song" and "Not for me" on top. Submenus: **Songs** (saved songs with links, export), **This set** (jump ±5 min, open on YouTube), **Up next** (status and queue), **Add from clipboard** (play a copied link next, or steer from it), **SetRadio** (settings, open at login, set up again, help).
 - **Media keys / Control Center**: play/pause, next and scrubbing are wired up through Now Playing. Not yet tested with physical keys.
 
 ### Raycast
@@ -56,6 +56,16 @@ setradio://toggle | play | pause | skip | ban | love | fwd | back
 setradio://next?url=<urlencoded YouTube link>
 setradio://seed?url=<urlencoded YouTube video or playlist link>
 ```
+
+## Your song library
+
+Many sets name their tracks, in the description or in a comment. SetRadio reads that tracklist when a set starts, so it knows which song is playing.
+
+- **Save this song** (menu, Raycast or `setradio save`) keeps the song you're vibing with. ♥ Love saves it too. Saves go to `songs.md` in SetRadio's data folder.
+- Songs you hear for a minute or more are counted, across all sets.
+- Each song links to the moment in the set, Beatport, Bandcamp and Apple Music. `setradio songs` lists them and `setradio export csv` writes them to a file.
+
+Not every set has a tracklist, and timestamps in comments are approximate. A save without a song name still keeps the moment, with a link to hear it again. Sets you finished earlier are added to the library in the background, one every few minutes.
 
 ## Steer it
 
