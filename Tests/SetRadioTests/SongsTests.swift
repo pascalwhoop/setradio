@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Testing
 @testable import SetRadio
 
@@ -135,4 +136,24 @@ import Testing
         #expect(cue?.artist == "Art]8;;xist1")
         #expect(cue?.title == "Title")
     }
+}
+
+@Suite struct BrokenFileTests {
+    @Test func tellsABrokenFileFromAGoodOne() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let good = dir.appendingPathComponent("good.m4a"), bad = dir.appendingPathComponent("bad.m4a")
+        try writeSilence(to: good)
+        try Data(repeating: 7, count: 100_000).write(to: bad)
+        #expect(Player.decodes(good))
+        #expect(!Player.decodes(bad))
+        #expect(!Player.decodes(dir.appendingPathComponent("missing.m4a")))
+    }
+
+    private func writeSilence(to url: URL) throws {
+        let f = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2])
+        let buf = try #require(AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 44100))
+        buf.frameLength = 44100
+        try f.write(from: buf)
+    } // the file is finished when `f` goes away
 }

@@ -292,10 +292,36 @@ final class Player {
 
     // MARK: failures
 
+    /// True if the file still decodes. Needs no audio device, so it tells a broken file from a Mac that can't
+    /// play right now (locked, no output, audio service hiccup).
+    nonisolated static func decodes(_ url: URL) -> Bool {
+        guard let f = try? AVAudioFile(forReading: url), f.length > 0,
+              let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096) else { return false }
+        for at in [0, f.length / 2] {
+            f.framePosition = at
+            guard (try? f.read(into: buf)) != nil, buf.frameLength > 0 else { return false }
+        }
+        return true
+    }
+
+    /// The file is fine but the audio system is not: keep the set and where you were, and stay paused.
+    private func audioUnavailable(_ id: String, _ err: Any?) {
+        log("can't play audio right now, keeping \(engine.title(id)): \(String(describing: err))")
+        engine.state.position = max(engine.state.position, pendingSeek ?? 0)
+        pendingSeek = nil; mark = nil
+        statusObs = nil
+        player.replaceCurrentItem(with: nil) // the next Play loads it afresh
+        wantPlay = false; waitingToPlay = false
+        engine.setActivity("Can't play audio right now: check your sound output, then press play")
+        engine.save()
+        changed()
+    }
+
     /// A broken file (corrupt or partial m4a): log, delete it, go to the next set. Gives up after 3 in a row.
     private func itemFailed(_ item: AVPlayerItem?, _ err: Any?) {
         guard let item, item === player.currentItem, let id = engine.state.current else { return }
         if hlsLoader != nil { streamFailed(id, err ?? item.error); return }
+        if Player.decodes(Paths.audio(id)) { audioUnavailable(id, err ?? item.error); return }
         log("playback failed for \(engine.title(id)): \(String(describing: err ?? item.error)); dropping it")
         statusObs = nil
         player.replaceCurrentItem(with: nil)

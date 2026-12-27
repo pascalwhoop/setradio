@@ -8,6 +8,9 @@
 - `setradio songs`, `setradio tracklist` and `setradio export`, plus a Songs menu and a Raycast list, with links to the moment in the set, Beatport, Bandcamp and Apple Music.
 - Songs from sets you finished earlier are added in the background.
 
+### Fixed
+- If your Mac couldn't start audio (for example with no usable output), SetRadio treated the set as broken and deleted it, up to three sets in a row. It now keeps the file and your position, and pauses. Only files that can't be read are deleted.
+
 ## 0.2.3 (2026-12-21)
 
 ### Fixed
