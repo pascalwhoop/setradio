@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-29)
 
 ### Added
 - **Your song library.** SetRadio reads a set's tracklist from its description or comments and shows the song that's playing.
